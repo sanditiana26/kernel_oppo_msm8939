@@ -524,6 +524,43 @@ jobs:
           #endif
           EOF
 
+          # 1g. Fix 32-bit compat pointer pada sepolicy.c (os error 14 saat install modul di ROM 32-bit)
+          python3 << 'EOF'
+          with open("KernelSU/kernel/selinux/sepolicy.c", "r") as f:
+              sep = f.read()
+
+          if "/* ksu_sepolicy_compat_fix */" not in sep:
+              sep = "#include <linux/compat.h>\n" + sep
+              target = "if (copy_from_user(&data, arg4, sizeof(data)))"
+              patch = """/* ksu_sepolicy_compat_fix */
+          #ifdef CONFIG_COMPAT
+          \tif (is_compat_task()) {
+          \t\tstruct {
+          \t\t\tu32 cmd;
+          \t\t\tu32 subcmd;
+          \t\t\tu32 arg1;
+          \t\t\tu32 arg2;
+          \t\t\tu32 arg3;
+          \t\t} __attribute__((packed)) cdata;
+          \t\tif (copy_from_user(&cdata, arg4, sizeof(cdata)))
+          \t\t\treturn -EFAULT;
+          \t\tdata.cmd = cdata.cmd;
+          \t\tdata.subcmd = cdata.subcmd;
+          \t\tdata.arg1 = compat_ptr(cdata.arg1);
+          \t\tdata.arg2 = compat_ptr(cdata.arg2);
+          \t\tdata.arg3 = compat_ptr(cdata.arg3);
+          \t} else
+          #endif
+          \tif (copy_from_user(&data, arg4, sizeof(data)))"""
+
+              assert target in sep, "Baris target di sepolicy.c tidak ditemukan!"
+              sep = sep.replace(target, patch, 1)
+
+              with open("KernelSU/kernel/selinux/sepolicy.c", "w") as f:
+                  f.write(sep)
+              print("BERHASIL: sepolicy.c dipatch untuk ROM 32-bit!")
+          EOF
+
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
           sed -i 's/-Wno-gcc-compat//g' KernelSU/kernel/Makefile
           sed -i 's/-Wno-int-conversion//g' KernelSU/kernel/Makefile
