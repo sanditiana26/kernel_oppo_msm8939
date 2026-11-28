@@ -524,12 +524,10 @@ jobs:
           #endif
           EOF
 
-          
-
     - name: Fix KernelSU Capabilities (32-bit / Kernel 3.x)
       run: |
           python3 -c '
-          import glob, re
+          import os, re
 
           patch = """
               cred->cap_inheritable.cap = 0xffffffff;
@@ -543,29 +541,32 @@ jobs:
           """
 
           found = False
-          for path in glob.glob("**/*.c", recursive=True):
-              if "ksu" not in path.lower() and "kernelsu" not in path.lower():
-                  continue
-              with open(path, "r", errors="ignore") as f:
-                  code = f.read()
-              if "escape_to_root" in code and "commit_creds" in code:
-                  new_code, count = re.subn(
-                      r"(void\s+escape_to_root\s*\([^)]*\)\s*\{.*?)(\bcommit_creds\s*\(\s*cred\s*\)\s*;)",
-                      r"\1" + patch + r"\n\t\2",
-                      code,
-                      count=1,
-                      flags=re.DOTALL
-                  )
-                  if count > 0:
-                      with open(path, "w") as f:
-                          f.write(new_code)
-                      print("SUCCESS: Patched capabilities in", path)
-                      found = True
+          for root, dirs, files in os.walk(".", followlinks=True):
+              for file in files:
+                  if not file.endswith(".c"):
+                      continue
+                  path = os.path.join(root, file)
+                  with open(path, "r", errors="ignore") as f:
+                      code = f.read()
+                  if ("escape_to_root" in code or "escape_with_root_profile" in code) and "commit_creds" in code:
+                      print("Target file:", path)
+                      new_code, count = re.subn(
+                          r"(\bcommit_creds\s*\(\s*cred\s*\)\s*;)",
+                          patch + r"\n\t\1",
+                          code,
+                          count=1
+                      )
+                      if count > 0:
+                          with open(path, "w") as f:
+                              f.write(new_code)
+                          print("SUCCESS: Patched capabilities in", path)
+                          found = True
 
           if not found:
-              raise RuntimeError("ERROR: Fungsi escape_to_root tidak ditemukan! Cek path KernelSU.")
+              # Cetak lokasi commit_creds di folder ksu jika masih gagal agar langsung terlihat
+              os.system("grep -rn \"commit_creds\" drivers/ KernelSU/ RKSU/ 2>/dev/null || true")
+              raise RuntimeError("ERROR: Target commit_creds tidak ditemukan!")
           '
-
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
           sed -i 's/-Wno-gcc-compat//g' KernelSU/kernel/Makefile
           sed -i 's/-Wno-int-conversion//g' KernelSU/kernel/Makefile
