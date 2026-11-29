@@ -548,9 +548,10 @@ jobs:
               f.write(code)
           print("SUCCESS: Patched newcreds capabilities in", path)
           '
+    
     - name: Patch Compat 32-bit Sepolicy in rules.c
       run: |
-          python3 -c '
+          python3 - << 'EOF'
           import re
 
           path = "KernelSU/kernel/selinux/rules.c"
@@ -582,7 +583,7 @@ jobs:
                   compat_fields.append(f"\tcompat_uptr_t {name};")
                   assigns.append(f"\t\tdata.{name} = compat_ptr(cdata.{name});")
               else:
-                  ctype = line.rsplit(name, 1).strip()
+                  ctype = line.rsplit(name, 1)[0].strip()
                   compat_fields.append(f"\t{ctype} {name};")
                   assigns.append(f"\t\tdata.{name} = cdata.{name};")
 
@@ -614,15 +615,14 @@ jobs:
               "\t}"
           )
 
-          # Gunakan fungsi lambda pada re.subn agar \\n tidak diekspansi ulang oleh regex
           code, count = re.subn(old_copy, lambda _: new_copy, code, count=1)
           assert count == 1, "Blok copy_from_user di handle_sepolicy tidak ditemukan!"
 
           with open(path, "w") as f:
               f.write(code)
           print("SUCCESS: Patched compat_sepol_data dynamically in", path)
-          '
- 
+          EOF
+
 
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
           sed -i 's/-Wno-gcc-compat//g' KernelSU/kernel/Makefile
