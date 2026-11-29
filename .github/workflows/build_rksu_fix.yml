@@ -535,14 +535,14 @@ jobs:
               raise RuntimeError("commit_creds(newcreds); tidak ditemukan di " + path)
 
           patch = """
-              newcreds->cap_inheritable.cap = 0xffffffff;
-              newcreds->cap_inheritable.cap = 0xffffffff;
-              newcreds->cap_permitted.cap = 0xffffffff;
-              newcreds->cap_permitted.cap = 0xffffffff;
-              newcreds->cap_effective.cap = 0xffffffff;
-              newcreds->cap_effective.cap = 0xffffffff;
-              newcreds->cap_bset.cap = 0xffffffff;
-              newcreds->cap_bset.cap = 0xffffffff;
+              newcreds->cap_inheritable.cap[0] = 0xffffffff;
+              newcreds->cap_inheritable.cap[1] = 0xffffffff;
+              newcreds->cap_permitted.cap[0] = 0xffffffff;
+              newcreds->cap_permitted.cap[1] = 0xffffffff;
+              newcreds->cap_effective.cap[0] = 0xffffffff;
+              newcreds->cap_effective.cap[1] = 0xffffffff;
+              newcreds->cap_bset.cap[0] = 0xffffffff;
+              newcreds->cap_bset.cap[1] = 0xffffffff;
               commit_creds(newcreds);"""
 
           code = code.replace(target, patch, 1)
@@ -550,6 +550,7 @@ jobs:
               f.write(code)
           print("SUCCESS: Patched newcreds capabilities in", path)
           '
+
 
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
           sed -i 's/-Wno-gcc-compat//g' KernelSU/kernel/Makefile
