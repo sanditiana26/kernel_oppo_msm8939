@@ -550,6 +550,81 @@ jobs:
               f.write(code)
           print("SUCCESS: Patched newcreds capabilities in", path)
           '
+    - name: Patch Compat 32-bit Sepolicy in rules.c
+      run: |
+          python3 -c '
+          import re
+
+          path = "KernelSU/kernel/selinux/rules.c"
+          with open(path, "r") as f:
+              code = f.read()
+
+          # Cari definisi struct sepol_data di rules.c atau header di folder yang sama
+          sepol_def = ""
+          for p in [path, "KernelSU/kernel/selinux/sepolicy.h", "KernelSU/kernel/selinux/rules.h"]:
+              try:
+                  with open(p, "r") as f:
+                      txt = f.read()
+                  m = re.search(r"struct\s+sepol_data\s*\{([^}]+)\};", txt)
+                  if m:
+                      sepol_def = m.group(1)
+                      break
+              except FileNotFoundError:
+                  pass
+
+          assert sepol_def, "struct sepol_data tidak ditemukan!"
+
+          # Bangun struct compat_sepol_data dan konversi otomatis sesuai tipe kolom asli
+          compat_fields = []
+          assigns = []
+          for line in sepol_def.strip().splitlines():
+              line = line.strip().rstrip(";")
+              if not line or line.startswith("//"):
+                  continue
+              name = re.findall(r"\w+", line)[-1]
+              if "*" in line:
+                  compat_fields.append(f"\tcompat_uptr_t {name};")
+                  assigns.append(f"\t\tdata.{name} = compat_ptr(cdata.{name});")
+              else:
+                  ctype = line.rsplit(name, 1)[0].strip()
+                  compat_fields.append(f"\t{ctype} {name};")
+                  assigns.append(f"\t\tdata.{name} = cdata.{name};")
+
+          compat_block = (
+              "#ifdef CONFIG_COMPAT\n"
+              "#include <linux/compat.h>\n"
+              "struct compat_sepol_data {\n" + "\n".join(compat_fields) + "\n};\n"
+              "#endif\n\n"
+          )
+
+          code = code.replace("int handle_sepolicy(", compat_block + "int handle_sepolicy(", 1)
+
+          old_copy = r"if\s*\(\s*copy_from_user\s*\(\s*&data\s*,\s*arg4\s*,\s*sizeof\s*\(\s*struct\s+sepol_data\s*\)\s*\)\s*\)\s*\{[^}]+\}"
+          new_copy = (
+              "#ifdef CONFIG_COMPAT\n"
+              "\tif (is_compat_task()) {\n"
+              "\t\tstruct compat_sepol_data cdata = { 0 };\n"
+              "\t\tif (copy_from_user(&cdata, arg4, sizeof(struct compat_sepol_data))) {\n"
+              "\t\t\tpr_err(\"sepol: copy compat sepol_data failed.\\n\");\n"
+              "\t\t\treturn -1;\n"
+              "\t\t}\n" + "\n".join(assigns) + "\n"
+              "\t} else\n"
+              "#endif\n"
+              "\t{\n"
+              "\t\tif (copy_from_user(&data, arg4, sizeof(struct sepol_data))) {\n"
+              "\t\t\tpr_err(\"sepol: copy sepol_data failed.\\n\");\n"
+              "\t\t\treturn -1;\n"
+              "\t\t}\n"
+              "\t}"
+          )
+
+          code, count = re.subn(old_copy, new_copy, code, count=1)
+          assert count == 1, "Blok copy_from_user di handle_sepolicy tidak ditemukan!"
+
+          with open(path, "w") as f:
+              f.write(code)
+          print("SUCCESS: Patched compat_sepol_data dynamically in", path)
+          '
 
 
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
