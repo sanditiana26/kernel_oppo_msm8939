@@ -436,8 +436,9 @@ jobs:
 
           with open("fs/exec.c", "w") as f:
               f.write(exec_c)
-          EOF           
+              EOF
 
+          
           # 2. Fix error 'request for member val' pada Kernel 3.10
           find KernelSU/kernel -type f \( -name "*.c" -o -name "*.h" \) -exec sed -i \
             -e 's/current_uid()\.val/current_uid()/g' \
