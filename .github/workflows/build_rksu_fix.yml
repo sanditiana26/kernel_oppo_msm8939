@@ -436,10 +436,7 @@ jobs:
 
           with open("fs/exec.c", "w") as f:
               f.write(exec_c)
-          EOF
-          
-                    
-
+          EOF           
 
           # 2. Fix error 'request for member val' pada Kernel 3.10
           find KernelSU/kernel -type f \( -name "*.c" -o -name "*.h" \) -exec sed -i \
@@ -550,81 +547,51 @@ jobs:
               f.write(code)
           print("SUCCESS: Patched newcreds capabilities in", path)
           '
-    - name: Patch Compat 32-bit Sepolicy in rules.c
-      run: |
-          python3 -c '
+              # 1g. Fix 32-bit compat pointer pada sepolicy.c (os error 14 saat install modul di ROM 32-bit)
+          python3 << 'EOF'
           import re
 
-          path = "KernelSU/kernel/selinux/rules.c"
-          with open(path, "r") as f:
-              code = f.read()
+          with open("KernelSU/kernel/selinux/sepolicy.c", "r") as f:
+              sep = f.read()
 
-          # Cari definisi struct sepol_data di rules.c atau header di folder yang sama
-          sepol_def = ""
-          for p in [path, "KernelSU/kernel/selinux/sepolicy.h", "KernelSU/kernel/selinux/rules.h"]:
-              try:
-                  with open(p, "r") as f:
-                      txt = f.read()
-                  m = re.search(r"struct\s+sepol_data\s*\{([^}]+)\};", txt)
-                  if m:
-                      sepol_def = m.group(1)
-                      break
-              except FileNotFoundError:
-                  pass
+          m = re.search(r"if\s*\(\s*copy_from_user\s*\(\s*&data\s*,\s*([^,]+)\s*,\s*sizeof\s*\(\s*data\s*\)\s*\)\s*\)", sep)
+          if not m:
+              for line in sep.splitlines():
+                  if "copy_from_user" in line:
+                      print("DEBUG sepolicy.c:", line.strip())
+              raise AssertionError("Baris copy_from_user(&data, ...) tidak ditemukan di sepolicy.c!")
 
-          assert sepol_def, "struct sepol_data tidak ditemukan!"
+          user_ptr = m.group(1).strip()
+          print(f"Ditemukan pointer sepolicy: {user_ptr}")
 
-          # Bangun struct compat_sepol_data dan konversi otomatis sesuai tipe kolom asli
-          compat_fields = []
-          assigns = []
-          for line in sepol_def.strip().splitlines():
-              line = line.strip().rstrip(";")
-              if not line or line.startswith("//"):
-                  continue
-              name = re.findall(r"\w+", line)[-1]
-              if "*" in line:
-                  compat_fields.append(f"\tcompat_uptr_t {name};")
-                  assigns.append(f"\t\tdata.{name} = compat_ptr(cdata.{name});")
-              else:
-                  ctype = line.rsplit(name, 1)[0].strip()
-                  compat_fields.append(f"\t{ctype} {name};")
-                  assigns.append(f"\t\tdata.{name} = cdata.{name};")
+          if "/* ksu_sepolicy_compat_fix */" not in sep:
+              sep = "#include <linux/compat.h>\n" + sep
+              patch = f"""/* ksu_sepolicy_compat_fix */
+          #ifdef CONFIG_COMPAT
+          \tif (is_compat_task()) {{
+          \t\tstruct {{
+          \t\t\tu32 cmd;
+          \t\t\tu32 subcmd;
+          \t\t\tu32 arg1;
+          \t\t\tu32 arg2;
+          \t\t\tu32 arg3;
+          \t\t}} __attribute__((packed)) cdata;
+          \t\tif (copy_from_user(&cdata, {user_ptr}, sizeof(cdata)))
+          \t\t\treturn -EFAULT;
+          \t\tdata.cmd = cdata.cmd;
+          \t\tdata.subcmd = cdata.subcmd;
+          \t\tdata.arg1 = compat_ptr(cdata.arg1);
+          \t\tdata.arg2 = compat_ptr(cdata.arg2);
+          \t\tdata.arg3 = compat_ptr(cdata.arg3);
+          \t}} else
+          #endif
+          \t{m.group(0)}"""
 
-          compat_block = (
-              "#ifdef CONFIG_COMPAT\n"
-              "#include <linux/compat.h>\n"
-              "struct compat_sepol_data {\n" + "\n".join(compat_fields) + "\n};\n"
-              "#endif\n\n"
-          )
-
-          code = code.replace("int handle_sepolicy(", compat_block + "int handle_sepolicy(", 1)
-
-          old_copy = r"if\s*\(\s*copy_from_user\s*\(\s*&data\s*,\s*arg4\s*,\s*sizeof\s*\(\s*struct\s+sepol_data\s*\)\s*\)\s*\)\s*\{[^}]+\}"
-          new_copy = (
-              "#ifdef CONFIG_COMPAT\n"
-              "\tif (is_compat_task()) {\n"
-              "\t\tstruct compat_sepol_data cdata = { 0 };\n"
-              "\t\tif (copy_from_user(&cdata, arg4, sizeof(struct compat_sepol_data))) {\n"
-              "\t\t\tpr_err(\"sepol: copy compat sepol_data failed.\\n\");\n"
-              "\t\t\treturn -1;\n"
-              "\t\t}\n" + "\n".join(assigns) + "\n"
-              "\t} else\n"
-              "#endif\n"
-              "\t{\n"
-              "\t\tif (copy_from_user(&data, arg4, sizeof(struct sepol_data))) {\n"
-              "\t\t\tpr_err(\"sepol: copy sepol_data failed.\\n\");\n"
-              "\t\t\treturn -1;\n"
-              "\t\t}\n"
-              "\t}"
-          )
-
-          code, count = re.subn(old_copy, new_copy, code, count=1)
-          assert count == 1, "Blok copy_from_user di handle_sepolicy tidak ditemukan!"
-
-          with open(path, "w") as f:
-              f.write(code)
-          print("SUCCESS: Patched compat_sepol_data dynamically in", path)
-          '
+              sep = sep.replace(m.group(0), patch, 1)
+              with open("KernelSU/kernel/selinux/sepolicy.c", "w") as f:
+                  f.write(sep)
+              print("BERHASIL: sepolicy.c dipatch untuk ROM 32-bit!")
+          EOF
 
 
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
