@@ -596,7 +596,9 @@ jobs:
           print("BERHASIL patch avc_denied() untuk kamera, senter, dan HAL!")
           EOF
     
-
+    - name: Inspect CMD_SET_SEPOLICY in core_hook.c
+      run: |
+          sed -n '480,585p' KernelSU/kernel/core_hook.c
     - name: Print RKSU app_profile struct
       run: |
           grep -rn -A 45 "struct app_profile" drivers/kernelsu/
