@@ -651,6 +651,59 @@ jobs:
 
           print("Total copy_file_range patched:", patched)
           EOF
+    - name: Force Syscall 391 (copy_file_range) to -ENOSYS
+      run: |
+          python3 - << 'EOF'
+          import os, re
+
+          patched = 0
+
+          # 1. Patch semua definisi fungsi atau referensi copy_file_range di seluruh kernel
+          for root, _, files in os.walk("."):
+              for fn in files:
+                  if not (fn.endswith(".c") or fn.endswith(".h")):
+                      continue
+                  path = os.path.join(root, fn)
+                  with open(path, "r", errors="ignore") as f:
+                      code = f.read()
+
+                  if "copy_file_range" in code:
+                      print("FOUND copy_file_range in:", path)
+                      new_code, n1 = re.subn(
+                          r"((?:COMPAT_)?SYSCALL_DEFINE\d\s*\(\s*copy_file_range[^{]*\{)",
+                          r"\1\n\treturn -ENOSYS;",
+                          code
+                      )
+                      new_code, n2 = re.subn(
+                          r"__SYSCALL\s*\(\s*[^,]+,\s*(?:compat_)?sys_copy_file_range\s*\)",
+                          r"__SYSCALL(391, sys_ni_syscall)",
+                          new_code
+                      )
+                      if n1 + n2 > 0:
+                          with open(path, "w") as f:
+                              f.write(new_code)
+                          print(f"SUCCESS: Patched {path} (func={n1}, table={n2})")
+                          patched += (n1 + n2)
+
+          # 2. Pastikan entri 391 di tabel syscall 32-bit (unistd32.h) terdaftar ke sys_ni_syscall
+          u32_path = "arch/arm64/include/asm/unistd32.h"
+          if os.path.exists(u32_path):
+              with open(u32_path, "r") as f:
+                  u32 = f.read()
+              if "391" not in u32:
+                  u32 += "\n#ifndef __NR_copy_file_range\n#define __NR_copy_file_range 391\n#endif\n__SYSCALL(__NR_copy_file_range, sys_ni_syscall)\n"
+                  with open(u32_path, "w") as f:
+                      f.write(u32)
+                  print("SUCCESS: Added syscall 391 -> sys_ni_syscall in", u32_path)
+                  patched += 1
+              else:
+                  print("INFO: 391 sudah ada di unistd32.h, cek baris terkait:")
+                  for line in u32.splitlines():
+                      if "391" in line or "copy_file_range" in line:
+                          print("  ", line)
+
+          assert patched > 0, "Tidak ada perubahan yang diterapkan! Cek output FOUND/INFO di atas."
+          EOF
 
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
           sed -i 's/-Wno-gcc-compat//g' KernelSU/kernel/Makefile
