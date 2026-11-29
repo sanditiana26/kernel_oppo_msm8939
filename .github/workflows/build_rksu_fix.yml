@@ -623,34 +623,7 @@ jobs:
           print("SUCCESS: Patched compat_sepol_data dynamically in", path)
           EOF
 
-    - name: Force copy_file_range to return -ENOSYS for Rust compatibility
-      run: |
-          python3 - << 'EOF'
-          import glob, re
-
-          patched = 0
-          for path in glob.glob("fs/*.c"):
-              with open(path, "r", errors="ignore") as f:
-                  code = f.read()
-              if "SYSCALL_DEFINE6(copy_file_range" in code or "COMPAT_SYSCALL_DEFINE6(copy_file_range" in code:
-                  new_code, n1 = re.subn(
-                      r"(SYSCALL_DEFINE6\s*\(\s*copy_file_range[^{]*\{)",
-                      r"\1\n\treturn -ENOSYS;",
-                      code
-                  )
-                  new_code, n2 = re.subn(
-                      r"(COMPAT_SYSCALL_DEFINE6\s*\(\s*copy_file_range[^{]*\{)",
-                      r"\1\n\treturn -ENOSYS;",
-                      new_code
-                  )
-                  if n1 + n2 > 0:
-                      with open(path, "w") as f:
-                          f.write(new_code)
-                      print(f"SUCCESS: Patched copy_file_range in {path} (n1={n1}, n2={n2})")
-                      patched += (n1 + n2)
-
-          print("Total copy_file_range patched:", patched)
-          EOF
+    
     - name: Force Syscall 391 (copy_file_range) to -ENOSYS
       run: |
           python3 - << 'EOF'
