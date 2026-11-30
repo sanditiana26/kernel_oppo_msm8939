@@ -246,13 +246,16 @@ jobs:
           for target_dir in ["KernelSU/kernel", "drivers/kernelsu"]:
               if not os.path.exists(target_dir):
                   continue
-              compat_h = os.path.join(target_dir, "ksu_compat_310.h")
-              if os.path.exists(compat_h):
-                  with open(compat_h, "r", errors="ignore") as f:
-                      hcode = f.read()
-                  hcode = re.sub(r'^\s*#\s*define\s+nuke_ext4_sysfs.*$', '', hcode, flags=re.MULTILINE)
-                  with open(compat_h, "w") as f:
-                      f.write(hcode)
+              for dirpath, _, filenames in os.walk(target_dir):
+                  for fname in filenames:
+                      if fname.endswith((".c", ".h")):
+                          fpath = os.path.join(dirpath, fname)
+                          with open(fpath, "r", errors="ignore") as f:
+                              fcode = f.read()
+                          new_fcode = re.sub(r'^\s*#\s*define\s+nuke_ext4_sysfs.*$', '', fcode, flags=re.MULTILINE)
+                          if new_fcode != fcode:
+                              with open(fpath, "w") as f:
+                                  f.write(new_fcode)
               ksud_c = os.path.join(target_dir, "ksud.c")
               if os.path.exists(ksud_c):
                   with open(ksud_c, "r", errors="ignore") as f:
@@ -271,7 +274,7 @@ jobs:
                   code = code.replace("fops_proxy.read_iter = read_iter_proxy;", "fops_proxy.read = ksu_read_proxy;")
                   code = code.replace("fops_proxy.read_iter = ksu_read_proxy;", "fops_proxy.read = ksu_read_proxy;")
                   code = re.sub(
-                      r'(?m)^[^\n;{}]*\bnuke_ext4_sysfs\s*\(',
+                      r'(?s)\b(?:static\s+)?(?:void|int)(?:\s+(?:void|int))?\s+nuke_ext4_sysfs\s*\(',
                       '#undef nuke_ext4_sysfs\nint nuke_ext4_sysfs(',
                       code
                   )
@@ -288,6 +291,7 @@ jobs:
                               with open(fpath, "w") as f:
                                   f.write(ccode)
           EOF
+
 
           # 6. Matikan seluruh -Werror & flag khusus GCC baru pada semua Makefile KernelSU
           find KernelSU/kernel -name "Makefile*" -exec sed -i \
