@@ -791,6 +791,7 @@ jobs:
             sed -i 's/#include <linux\/sched\/signal.h>/#include <linux\/sched.h>/g' fs/susfs.c
             sed -i 's/#include <linux\/sched\/task.h>/#include <linux\/sched.h>/g' fs/susfs.c
             sed -i 's/ktime_get_boottime_ns()/ktime_to_ns(ktime_get_boottime())/g' fs/susfs.c
+            sed -i 's/#include <linux\/bits.h>/#include <linux\/bitops.h>/g' fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
 
             # 5. Patch ke direktori KernelSU (RKSU) & Kernel Tree
             if [ -d "KernelSU" ]; then
@@ -803,7 +804,9 @@ jobs:
             rm -rf susfs_repo
 
                 
-                
+            echo "=== CEK FILE REJECT SUSFS ==="
+            find . -name "*.rej" -exec head -n 50 {} +
+
 
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
