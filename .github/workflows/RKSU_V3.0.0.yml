@@ -170,7 +170,8 @@ jobs:
             -e 's/selinux_state\.ss->policy_rwlock/policy_rwlock/g' \
             -e 's/selinux_state\.initialized/ss_initialized/g' {} +
 
-          # 4. Fix ksud.c + dummy stub hook lama (kernel_compat.c sudah cocok dengan 3.10 tanpa diubah)
+          
+          # 4. Fix ksud.c + dummy stub hook lama
           python3 << 'EOF'
           import glob
 
@@ -179,12 +180,11 @@ jobs:
                   c = f.read()
               orig = c
 
-              # Fix ksud read_iter
+              # Fix ksud read_iter & d_is_reg
+              if "d_is_reg(d)" not in c:
+                  c = "#ifndef d_is_reg\n#define d_is_reg(d) ((d)->d_inode && S_ISREG((d)->d_inode->i_mode))\n#endif\n" + c
               c = c.replace("(*orig_read_iter)(struct kiocb *, struct iov_iter *)", "(*orig_read)(struct file *, char __user *, size_t, loff_t *)")
               c = c.replace("read_iter_proxy(struct kiocb *iocb, struct iov_iter *to)", "ksu_read_proxy(struct file *file, char __user *buf, size_t count, loff_t *pos)")
-              # Fix ksud read_iter & d_is_reg untuk 3.10
-              if "d_is_reg(d)" not in c:
-              c = "#ifndef d_is_reg\n#define d_is_reg(d) ((d)->d_inode && S_ISREG((d)->d_inode->i_mode))\n#endif\n" + c
               c = c.replace("iocb->ki_pos == 0", "file->f_pos == 0")
               c = c.replace("orig_read_iter(iocb, to)", "orig_read(file, buf, count, pos)")
               c = c.replace("orig_read_iter = file->f_op->read_iter;", "orig_read = file->f_op->read;")
@@ -206,7 +206,7 @@ jobs:
                   with open(path, "w") as f:
                       f.write(c)
 
-          # Tambahkan dummy stub hook lama di ksud.c agar 5 file manual hook di kernel tidak error linking
+          # Tambahkan dummy stub hook lama di ksud.c
           for path in glob.glob("KernelSU/kernel/**/ksud.c", recursive=True):
               with open(path, "r") as f:
                   c = f.read()
@@ -221,6 +221,7 @@ jobs:
                   with open(path, "w") as f:
                       f.write(c)
           EOF
+
 
           # 5. Fix sys_reboot hook & 32-bit compat pointer di kernel/sys.c
           python3 -c '
