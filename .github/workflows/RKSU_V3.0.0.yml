@@ -316,36 +316,33 @@ jobs:
           mkdir -p $HOME/android/TOOLS/GCC
           git clone --depth=1 "${GH}/KudProject/aarch64-linux-android-4.9.git" $HOME/android/TOOLS/GCC/los-4.9-64
           git clone --depth=1 -b lineage-17.1 "${GH}/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git" $HOME/android/TOOLS/GCC/los-4.9-32
-
-    - name: Force Fix nuke_ext4_sysfs
+    - name: Inject nuke_ext4_sysfs fix into build.sh
       run: |
           python3 - << 'EOF'
+          with open("build.sh", "r") as f:
+              sh = f.read()
+          fix_cmd = """
+          python3 -c '
           import os, re
           for d in ["KernelSU/kernel", "drivers/kernelsu"]:
-              if not os.path.exists(d):
-                  continue
+              if not os.path.exists(d): continue
               for fn in os.listdir(d):
                   if fn.endswith((".c", ".h")):
                       p = os.path.join(d, fn)
-                      with open(p, "r", errors="ignore") as f:
-                          s = f.read()
-                      s = re.sub(r'#\s*define\s+nuke_ext4_sysfs[^\n]*(?:\\\n[^\n]*)*', '', s)
-                      with open(p, "w") as f:
-                          f.write(s)
+                      s = open(p, errors="ignore").read()
+                      s = re.sub(r"#\\s*define\\s+nuke_ext4_sysfs[^\\n]*(?:\\\\\\n[^\\n]*)*", "", s)
+                      open(p, "w").write(s)
               kc = os.path.join(d, "ksud.c")
               if os.path.exists(kc):
-                  with open(kc, "r", errors="ignore") as f:
-                      lines = f.readlines()
-                  new_lines = []
-                  for i, line in enumerate(lines):
-                      if "nuke_ext4_sysfs(const char" in line:
-                          if new_lines and new_lines[-1].strip() in ("void", "int", "static void", "static int"):
-                              new_lines.pop()
-                          new_lines.append("int nuke_ext4_sysfs(const char *mnt)\n")
-                      else:
-                          new_lines.append(line)
-                  with open(kc, "w") as f:
-                      f.writelines(new_lines)
+                  s = open(kc, errors="ignore").read()
+                  s = re.sub(r"(?s)\\b(?:static\\s+)?(?:void|int)(?:\\s+(?:void|int))*\\s+nuke_ext4_sysfs\\s*\\(", "#undef nuke_ext4_sysfs\\nint nuke_ext4_sysfs(", s)
+                  open(kc, "w").write(s)
+          '
+          make """
+          if "make " in sh:
+              sh = sh.replace("make ", fix_cmd, 1)
+              with open("build.sh", "w") as f:
+                  f.write(sh)
           EOF
 
     - name: Run build.sh
