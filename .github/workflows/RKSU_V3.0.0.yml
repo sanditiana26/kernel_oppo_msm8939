@@ -316,7 +316,6 @@ jobs:
           mkdir -p $HOME/android/TOOLS/GCC
           git clone --depth=1 "${GH}/KudProject/aarch64-linux-android-4.9.git" $HOME/android/TOOLS/GCC/los-4.9-64
           git clone --depth=1 -b lineage-17.1 "${GH}/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git" $HOME/android/TOOLS/GCC/los-4.9-32
-    
 
     - name: Run build.sh
       env:
@@ -324,14 +323,12 @@ jobs:
           KBUILD_BUILD_HOST: oppo-a37f
           KCFLAGS: "-Wno-error"
       run: |
-         sed -i '/nuke_ext4_sysfs/d' drivers/kernelsu/*.h KernelSU/kernel/*.h 2>/dev/null || true
-         echo 'int nuke_ext4_sysfs(const char *mnt);' >> KernelSU/kernel/ksud.h
+         sed -i '/nuke_ext4_sysfs/d' drivers/kernelsu/ksu_compat_310.h KernelSU/kernel/ksu_compat_310.h 2>/dev/null || true
          sed -i 's/^[[:space:]]*void[[:space:]]*$//' KernelSU/kernel/ksud.c
          sed -i 's/.*nuke_ext4_sysfs(const char \*mnt)/int nuke_ext4_sysfs(const char *mnt)/g' KernelSU/kernel/ksud.c
          sed -i 's/ext4_unregister_sysfs([^)]*);/0;/g' KernelSU/kernel/ksud.c
          chmod +x build.sh
          ./build.sh
-
 
     - name: Verify KSU Config & Linking
       run: |
