@@ -271,7 +271,7 @@ jobs:
                   code = code.replace("fops_proxy.read_iter = read_iter_proxy;", "fops_proxy.read = ksu_read_proxy;")
                   code = code.replace("fops_proxy.read_iter = ksu_read_proxy;", "fops_proxy.read = ksu_read_proxy;")
                   code = re.sub(
-                      r'(?m)^[^\n;{}]*\b(?:void|int)\s+nuke_ext4_sysfs\s*\(',
+                      r'(?m)^[^\n;{}]*\bnuke_ext4_sysfs\s*\(',
                       '#undef nuke_ext4_sysfs\nint nuke_ext4_sysfs(',
                       code
                   )
