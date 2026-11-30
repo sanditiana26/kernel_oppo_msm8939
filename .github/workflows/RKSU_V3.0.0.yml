@@ -212,26 +212,34 @@ jobs:
                   with open(path, "w") as f:
                       f.write(c)
           EOF
+
           # 5. Fix sys_reboot hook & 32-bit compat pointer di kernel/sys.c
-          python3 << 'EOF'
+          python3 -c '
           import re
+
           with open("kernel/sys.c", "r") as f:
               content = f.read()
-          inc_hdr = '#include <linux/compat.h>\n#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n'
+
+          inc_hdr = "#include <linux/compat.h>\n#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n"
           reboot_decl = "SYSCALL_DEFINE4(reboot,"
           content = content.replace(reboot_decl, inc_hdr + reboot_decl, 1)
+
           hook_reboot = """#ifdef CONFIG_KSU
           	{
           		void __user *ksu_arg = is_compat_task() ? compat_ptr((unsigned long)arg) : arg;
           		ksu_handle_sys_reboot(magic1, magic2, cmd, &ksu_arg);
           	}
           #endif"""
-          m_reboot = re.search(r'SYSCALL_DEFINE4\(reboot,[^\)]+\)\s*\{', content)
+
+          m_reboot = re.search(r"SYSCALL_DEFINE4\(reboot,[^\)]+\)\s*\{", content)
           if m_reboot:
               content = content[:m_reboot.end()] + "\n" + hook_reboot + "\n" + content[m_reboot.end():]
+
           with open("kernel/sys.c", "w") as f:
               f.write(content)
-              EOF
+          '
+
+          
     - name: Final Fix RKSU 3.10 Compatibility
       run: |
           python3 - << 'EOF'
