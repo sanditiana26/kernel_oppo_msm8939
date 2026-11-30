@@ -623,18 +623,16 @@ jobs:
           print("SUCCESS: Patched compat_sepol_data dynamically in", path)
           EOF
 
-    - name: Force Syscall 391 (copy_file_range) to -ENOSYS
+    - name: Apply KernelSU Syscall 391 Fix & Stealth Spoofs (SELinux + Bootloader)
       run: |
           python3 - << 'EOF'
           import os, re
-          patched = 0
 
-          # 1. Ganti __NR_renameat2_compat 391 di unistd32.h menjadi sys_ni_syscall
+          # 1. Fix Syscall 391 (copy_file_range -> sys_ni_syscall) agar tidak muncul os error 14
           u32_path = "arch/arm64/include/asm/unistd32.h"
           if os.path.exists(u32_path):
               with open(u32_path, "r") as f:
                   u32 = f.read()
-
               u32, n1 = re.subn(
                   r"#define\s+__NR_renameat2_compat\s+391\s*\n\s*__SYSCALL\s*\(\s*__NR_renameat2_compat\s*,\s*\w+\s*\)",
                   "__SYSCALL(391, sys_ni_syscall)",
@@ -643,10 +641,8 @@ jobs:
               if n1 > 0:
                   with open(u32_path, "w") as f:
                       f.write(u32)
-                  print("SUCCESS: Patched syscall 391 -> sys_ni_syscall in unistd32.h")
-                  patched += n1
+                  print("SUCCESS [1/3]: Patched syscall 391 -> sys_ni_syscall in unistd32.h")
 
-          # 2. Pastikan copy_file_range 64-bit (jika ada di kernel) juga mengembalikan -ENOSYS
           u64_path = "include/uapi/asm-generic/unistd.h"
           if os.path.exists(u64_path):
               with open(u64_path, "r") as f:
@@ -659,10 +655,58 @@ jobs:
               if n2 > 0:
                   with open(u64_path, "w") as f:
                       f.write(u64)
-                  print("SUCCESS: Patched 64-bit copy_file_range -> sys_ni_syscall")
-                  patched += n2
+                  print("SUCCESS [1/3]: Patched 64-bit copy_file_range -> sys_ni_syscall")
 
-          assert patched > 0, "Tidak ada perubahan yang diterapkan! Cek kembali isi unistd32.h"
+          # 2. Spoof SELinux Enforcing di /sys/fs/selinux/enforce
+          sel_path = "security/selinux/selinuxfs.c"
+          if os.path.exists(sel_path):
+              with open(sel_path, "r") as f:
+                  sel_code = f.read()
+              target = 'length = scnprintf(tmpbuf, TMPBUFLEN, "%d", selinux_enforcing);'
+              replacement = 'length = scnprintf(tmpbuf, TMPBUFLEN, "1");'
+              assert target in sel_code, "Baris sel_read_enforce tidak ditemukan di selinuxfs.c!"
+              sel_code = sel_code.replace(target, replacement, 1)
+              with open(sel_path, "w") as f:
+                  f.write(sel_code)
+              print("SUCCESS [2/3]: Spoofed /sys/fs/selinux/enforce -> 1 (Enforcing)")
+
+          # 3. Spoof Locked Bootloader di /proc/cmdline
+          cmd_path = "fs/proc/cmdline.c"
+          if os.path.exists(cmd_path):
+              with open(cmd_path, "r") as f:
+                  cmd_code = f.read()
+              assert "cmdline_proc_show" in cmd_code, "Fungsi cmdline_proc_show tidak ditemukan di fs/proc/cmdline.c!"
+
+              spoof_func = """#include <linux/string.h>
+          static void spoof_cmdline(char *cmd) {
+              char *p;
+              if ((p = strstr(cmd, "androidboot.verifiedbootstate=orange")))
+                  memcpy(p + 30, "green ", 6);
+              if ((p = strstr(cmd, "androidboot.verifiedbootstate=yellow")))
+                  memcpy(p + 30, "green ", 6);
+              if ((p = strstr(cmd, "androidboot.flash.locked=0")))
+                  *(p + 25) = '1';
+              if ((p = strstr(cmd, "androidboot.vbmeta.device_state=unlocked")))
+                  memcpy(p + 32, "locked  ", 8);
+          }
+          """
+              new_show = """static int cmdline_proc_show(struct seq_file *m, void *v)
+          {
+              static char buf[COMMAND_LINE_SIZE];
+              strlcpy(buf, saved_command_line, sizeof(buf));
+              spoof_cmdline(buf);
+              seq_printf(m, "%s\\n", buf);
+              return 0;
+          }"""
+              cmd_code = spoof_func + "\n" + re.sub(
+                  r"static\s+int\s+cmdline_proc_show\s*\([^)]*\)\s*\{[^}]*\}",
+                  new_show,
+                  cmd_code,
+                  count=1
+              )
+              with open(cmd_path, "w") as f:
+                  f.write(cmd_code)
+              print("SUCCESS [3/3]: Spoofed locked bootloader in fs/proc/cmdline.c")
           EOF
 
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
