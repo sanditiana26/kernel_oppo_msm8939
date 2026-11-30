@@ -317,34 +317,20 @@ jobs:
           git clone --depth=1 "${GH}/KudProject/aarch64-linux-android-4.9.git" $HOME/android/TOOLS/GCC/los-4.9-64
           git clone --depth=1 -b lineage-17.1 "${GH}/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git" $HOME/android/TOOLS/GCC/los-4.9-32
     
+
     - name: Run build.sh
       env:
           KBUILD_BUILD_USER: sanditiana26
           KBUILD_BUILD_HOST: oppo-a37f
           KCFLAGS: "-Wno-error"
       run: |
-         python3 -c '
-         import glob, re
-         fix = """
-         python3 -c '\''
-         import glob, re
-         for p in glob.glob("KernelSU/kernel/*.[ch]") + glob.glob("drivers/kernelsu/*.[ch]"):
-             s = open(p, errors="ignore").read()
-             if p.endswith(".h") and not p.endswith("ksud.h"):
-                 s = re.sub(r"(?s)(?:#\\s*define|static\\s+inline\\s+\\w+|extern\\s+\\w+|\\w+)\\s+nuke_ext4_sysfs\\s*\\([^)]*\\)\\s*(?:\\{[^}]*\\}|;)?", "", s)
-             if p.endswith("ksud.c"):
-                 s = re.sub(r"(?s)(?:static\\s+|void\\s+|int\\s+|#undef\\s+nuke_ext4_sysfs\\s*)*nuke_ext4_sysfs\\s*\\(\\s*const\\s+char\\s*\\*\\s*mnt\\s*\\)", "int nuke_ext4_sysfs(const char *mnt)", s)
-                 s = re.sub(r"ext4_unregister_sysfs\\s*\\([^)]*\\)\\s*;", "0;", s)
-             open(p, "w").write(s)
-         '\''
-         """
-         sh = open("build.sh").read()
-         sh = re.sub(r"(?m)^(\s*make\b)", fix + r"\n\1", sh)
-         open("build.sh", "w").write(sh)
-         '
+         sed -i '/nuke_ext4_sysfs/d' drivers/kernelsu/ksu_compat_310.h KernelSU/kernel/ksu_compat_310.h 2>/dev/null || true
+         sed -i 's/void nuke_ext4_sysfs/int nuke_ext4_sysfs/g' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
+         sed -i 's/int void nuke_ext4_sysfs/int nuke_ext4_sysfs/g' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
+         sed -i '/^void$/{N;s/^void\n.*nuke_ext4_sysfs/int nuke_ext4_sysfs/}' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
+         sed -i 's/ext4_unregister_sysfs([^)]*);/0;/g' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
          chmod +x build.sh
          ./build.sh
-
 
     - name: Verify KSU Config & Linking
       run: |
