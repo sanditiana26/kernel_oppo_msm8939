@@ -231,6 +231,7 @@ jobs:
               content = content[:m_reboot.end()] + "\n" + hook_reboot + "\n" + content[m_reboot.end():]
           with open("kernel/sys.c", "w") as f:
               f.write(content)
+              EOF
     - name: Final Fix RKSU 3.10 Compatibility
       run: |
           python3 - << 'EOF'
