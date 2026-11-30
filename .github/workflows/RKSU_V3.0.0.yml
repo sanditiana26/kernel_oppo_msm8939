@@ -324,13 +324,14 @@ jobs:
           KBUILD_BUILD_HOST: oppo-a37f
           KCFLAGS: "-Wno-error"
       run: |
-         sed -i '/nuke_ext4_sysfs/d' drivers/kernelsu/ksu_compat_310.h KernelSU/kernel/ksu_compat_310.h 2>/dev/null || true
-         sed -i 's/void nuke_ext4_sysfs/int nuke_ext4_sysfs/g' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
-         sed -i 's/int void nuke_ext4_sysfs/int nuke_ext4_sysfs/g' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
-         sed -i '/^void$/{N;s/^void\n.*nuke_ext4_sysfs/int nuke_ext4_sysfs/}' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
-         sed -i 's/ext4_unregister_sysfs([^)]*);/0;/g' drivers/kernelsu/ksud.c KernelSU/kernel/ksud.c 2>/dev/null || true
+         sed -i '/nuke_ext4_sysfs/d' drivers/kernelsu/*.h KernelSU/kernel/*.h 2>/dev/null || true
+         echo 'int nuke_ext4_sysfs(const char *mnt);' >> KernelSU/kernel/ksud.h
+         sed -i 's/^[[:space:]]*void[[:space:]]*$//' KernelSU/kernel/ksud.c
+         sed -i 's/.*nuke_ext4_sysfs(const char \*mnt)/int nuke_ext4_sysfs(const char *mnt)/g' KernelSU/kernel/ksud.c
+         sed -i 's/ext4_unregister_sysfs([^)]*);/0;/g' KernelSU/kernel/ksud.c
          chmod +x build.sh
          ./build.sh
+
 
     - name: Verify KSU Config & Linking
       run: |
