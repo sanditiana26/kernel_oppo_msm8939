@@ -717,9 +717,8 @@ jobs:
           sed -i 's/-Wno-gcc-compat//g' KernelSU/kernel/Makefile
           sed -i 's/-Wno-int-conversion//g' KernelSU/kernel/Makefile
           echo 'ccflags-y += -Wno-error -Wno-return-type -Wno-declaration-after-statement' >> KernelSU/kernel/Makefile
-          
-            # 1. Clone SUSFS v1.5.2 (Base kernel-4.9 untuk backport 3.10)
-            git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b kernel-4.9 susfs_repo
+          # 1. Clone SUSFS v1.5.2 (Base kernel-4.9 untuk backport 3.10)
+            git clone --depth=1 https://gitlab.com -b kernel-4.9 susfs_repo
             cd susfs_repo
             git fetch --depth=1 origin refs/tags/1.5.2:refs/tags/1.5.2 || true
             git checkout 1.5.2 || true
@@ -732,7 +731,7 @@ jobs:
 
             grep -q "susfs.o" fs/Makefile || echo "obj-\$(CONFIG_KSU_SUSFS) += susfs.o" >> fs/Makefile
 
-            # 3. Tambahkan Kconfig lengkap beserta HAS_MAGIC_MOUNT
+            # 3. Tambahkan Kconfig lengkap
             if ! grep -q "KSU_SUSFS" fs/Kconfig; then
               printf '%s\n' \
                 'config KSU_SUSFS' \
@@ -746,23 +745,23 @@ jobs:
                 'config KSU_SUSFS_SUS_PATH' \
                 '    bool "Enable SUS_PATH"' \
                 '    depends on KSU_SUSFS' \
-                '    default y' \
+                '    default n' \
                 'config KSU_SUSFS_SUS_MOUNT' \
                 '    bool "Enable SUS_MOUNT"' \
                 '    depends on KSU_SUSFS' \
-                '    default y' \
+                '    default n' \
                 'config KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT' \
                 '    bool "Enable AUTO_ADD_SUS_KSU_DEFAULT_MOUNT"' \
                 '    depends on KSU_SUSFS' \
-                '    default y' \
+                '    default n' \
                 'config KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT' \
                 '    bool "Enable AUTO_ADD_SUS_BIND_MOUNT"' \
                 '    depends on KSU_SUSFS' \
-                '    default y' \
+                '    default n' \
                 'config KSU_SUSFS_SUS_KSTAT' \
                 '    bool "Enable SUS_KSTAT"' \
                 '    depends on KSU_SUSFS' \
-                '    default y' \
+                '    default n' \
                 'config KSU_SUSFS_SPOOF_UNAME' \
                 '    bool "Enable SPOOF_UNAME"' \
                 '    depends on KSU_SUSFS' \
@@ -782,30 +781,103 @@ jobs:
                 'config KSU_SUSFS_OPEN_REDIRECT' \
                 '    bool "Enable OPEN_REDIRECT"' \
                 '    depends on KSU_SUSFS' \
-                '    default y' >> fs/Kconfig
+                '    default n' >> fs/Kconfig
             fi
 
-            # 4. Backport macro 4.9 -> 3.10
+            # 4. Backport API 4.9 -> 3.10 pada susfs.c dan header
+            sed -i 's/#include <linux\/bits.h>/#include <linux\/bitops.h>/g' fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
             sed -i 's/READ_ONCE(/ACCESS_ONCE(/g' fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
             sed -i 's/WRITE_ONCE(\([^,]*\),\s*\([^)]*\))/ACCESS_ONCE(\1) = \2/g' fs/susfs.c
             sed -i 's/#include <linux\/sched\/signal.h>/#include <linux\/sched.h>/g' fs/susfs.c
             sed -i 's/#include <linux\/sched\/task.h>/#include <linux\/sched.h>/g' fs/susfs.c
             sed -i 's/ktime_get_boottime_ns()/ktime_to_ns(ktime_get_boottime())/g' fs/susfs.c
-            sed -i 's/#include <linux\/bits.h>/#include <linux\/bitops.h>/g' fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
 
-            # 5. Patch ke direktori KernelSU (RKSU) & Kernel Tree
+            # 5. Patch direktori KernelSU (RKSU)
             if [ -d "KernelSU" ]; then
               cd KernelSU
               patch -p1 --forward --fuzz=3 < ../susfs_repo/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch || true
               cd ..
             fi
 
-            patch -p1 --forward --fuzz=3 < susfs_repo/kernel_patches/50_add_susfs_in_kernel-4.9.patch || true
+            # 6. Python Backport Injector untuk Kernel 3.10 (Menggantikan 50_add_susfs_in_kernel-4.9.patch)
+            python3 -c '
+            import re
+
+            # A. include/linux/sched.h -> tambah susfs_task_state di struct task_struct
+            with open("include/linux/sched.h", "r") as f:
+                s = f.read()
+            if "susfs_task_state" not in s:
+                s = re.sub(
+                    r"(struct task_struct\s*\{)",
+                    r"\1\n#ifdef CONFIG_KSU_SUSFS\n\tu64 susfs_task_state;\n#endif",
+                    s, count=1
+                )
+                with open("include/linux/sched.h", "w") as f:
+                    f.write(s)
+
+            # B. kernel/sys.c -> hook SPOOF_UNAME
+            with open("kernel/sys.c", "r") as f:
+                s = f.read()
+            if "susfs_spoof_uname" not in s:
+                s = s.replace(
+                    "SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)",
+                    "#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME\nextern void susfs_spoof_uname(struct new_utsname* tmp);\n#endif\nSYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)",
+                    1
+                )
+                s = s.replace(
+                    "if (copy_to_user(name, &tmp, sizeof(tmp)))",
+                    "#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME\n\tsusfs_spoof_uname(&tmp);\n#endif\n\tif (copy_to_user(name, &tmp, sizeof(tmp)))",
+                    1
+                )
+                with open("kernel/sys.c", "w") as f:
+                    f.write(s)
+
+            # C. fs/proc/cmdline.c -> hook SPOOF_CMDLINE_OR_BOOTCONFIG
+            with open("fs/proc/cmdline.c", "r") as f:
+                s = f.read()
+            if "susfs_spoof_cmdline_or_bootconfig" not in s:
+                s = "#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\nextern int susfs_spoof_cmdline_or_bootconfig(struct seq_file *m);\n#endif\n" + s
+                s = re.sub(
+                    r"(static int cmdline_proc_show\(struct seq_file \*m, void \*v\)\s*\{)",
+                    r"\1\n#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\n\tif (!susfs_spoof_cmdline_or_bootconfig(m)) {\n\t\treturn 0;\n\t}\n#endif",
+                    s, count=1
+                )
+                with open("fs/proc/cmdline.c", "w") as f:
+                    f.write(s)
+
+            # D. kernel/kallsyms.c -> hook HIDE_KSU_SUSFS_SYMBOLS
+            with open("kernel/kallsyms.c", "r") as f:
+                s = f.read()
+            if "susfs_is_current_ksu_domain" not in s:
+                s = "#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n#include <linux/susfs_def.h>\nextern bool susfs_is_current_ksu_domain(void);\n#endif\n" + s
+                s = re.sub(
+                    r"(static int s_show\(struct seq_file \*m, void \*p\)\s*\{)",
+                    r"\1\n#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n\tif (strstr(iter->name, \"ksu_\") || !strncmp(iter->name, \"susfs_\", 6)) {\n\t\tif (!susfs_is_current_ksu_domain()) {\n\t\t\treturn 0;\n\t\t}\n\t}\n#endif",
+                    s, count=1
+                )
+                with open("kernel/kallsyms.c", "w") as f:
+                    f.write(s)
+            '
+
             rm -rf susfs_repo
 
-                
-            echo "=== CEK FILE REJECT SUSFS ==="
-            find . -name "*.rej" -exec head -n 50 {} +
+            # 7. Tambahkan ke Defconfig Oppo A37f
+            DEFCONFIG="arch/arm64/configs/lineageos_a37f_defconfig"
+            if ! grep -q "CONFIG_KSU_SUSFS=y" "$DEFCONFIG"; then
+              printf '%s\n' \
+                'CONFIG_KSU_SUSFS=y' \
+                'CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y' \
+                'CONFIG_KSU_SUSFS_SUS_PATH=n' \
+                'CONFIG_KSU_SUSFS_SUS_MOUNT=n' \
+                'CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=n' \
+                'CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=n' \
+                'CONFIG_KSU_SUSFS_SUS_KSTAT=n' \
+                'CONFIG_KSU_SUSFS_SPOOF_UNAME=y' \
+                'CONFIG_KSU_SUSFS_ENABLE_LOG=y' \
+                'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' \
+                'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
+                'CONFIG_KSU_SUSFS_OPEN_REDIRECT=n' >> "$DEFCONFIG"
+            fi
 
 
           # 7. Konfigurasi Defconfig Oppo A37f
