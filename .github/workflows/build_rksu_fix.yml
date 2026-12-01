@@ -723,9 +723,8 @@ jobs:
             git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b 1.4.2-kernel-4.9 susfs_repo
 
             # 2. Salin file inti SUSFS ke root kernel
-            cp -f susfs_repo/kernel_patches/fs/susfs.c fs/
-            cp -f susfs_repo/kernel_patches/include/linux/susfs.h include/linux/
-            cp -f susfs_repo/kernel_patches/include/linux/susfs_def.h include/linux/
+            cp -f susfs_repo/kernel_patches/fs/* fs/
+            cp -f susfs_repo/kernel_patches/include/linux/* include/linux/
 
             # 2.0 Daftarkan susfs.o ke Makefile kernel
             grep -q "susfs.o" fs/Makefile || echo "obj-\$(CONFIG_KSU_SUSFS) += susfs.o" >> fs/Makefile
