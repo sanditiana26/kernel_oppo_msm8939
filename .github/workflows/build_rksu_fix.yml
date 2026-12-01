@@ -719,16 +719,14 @@ jobs:
           echo 'ccflags-y += -Wno-error -Wno-return-type -Wno-declaration-after-statement' >> KernelSU/kernel/Makefile
           
 
+            
             # 1. Clone SUSFS v1.4.2 (Base kernel-4.9 untuk backport 3.10)
             git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b 1.4.2-kernel-4.9 susfs_repo
-
             # 2. Salin file inti SUSFS ke root kernel
             cp -f susfs_repo/kernel_patches/fs/* fs/
             cp -f susfs_repo/kernel_patches/include/linux/* include/linux/
-
             # 2.0 Daftarkan susfs.o ke Makefile kernel
             grep -q "susfs.o" fs/Makefile || echo "obj-\$(CONFIG_KSU_SUSFS) += susfs.o" >> fs/Makefile
-
             # 3. Tambahkan Kconfig lengkap
             if ! grep -q "KSU_SUSFS" fs/Kconfig; then
               printf '%s\n' \
@@ -781,15 +779,13 @@ jobs:
                 '    depends on KSU_SUSFS' \
                 '    default n' >> fs/Kconfig
             fi
-
-            # 4. Backport API 4.9 -> 3.10 pada susfs.c dan header
-            sed -i 's/#include <linux\/bits.h>/#include <linux\/bitops.h>/g' fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
-            sed -i 's/READ_ONCE(/ACCESS_ONCE(/g' fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
+            # 4. Backport API 4.9 -> 3.10 pada susfs.c dan susfs.h
+            sed -i 's/#include <linux\/bits.h>/#include <linux\/bitops.h>/g' fs/susfs.c include/linux/susfs.h
+            sed -i 's/READ_ONCE(/ACCESS_ONCE(/g' fs/susfs.c include/linux/susfs.h
             sed -i 's/WRITE_ONCE(\([^,]*\),\s*\([^)]*\))/ACCESS_ONCE(\1) = \2/g' fs/susfs.c
             sed -i 's/#include <linux\/sched\/signal.h>/#include <linux\/sched.h>/g' fs/susfs.c
             sed -i 's/#include <linux\/sched\/task.h>/#include <linux\/sched.h>/g' fs/susfs.c
             sed -i 's/ktime_get_boottime_ns()/ktime_to_ns(ktime_get_boottime())/g' fs/susfs.c
-
             # 5. Patch direktori KernelSU (RKSU)
             if [ -d "KernelSU" ]; then
               cd KernelSU
@@ -797,7 +793,7 @@ jobs:
               cd ..
             fi
 
-            # 6. Python Backport Injector untuk Kernel 3.10 (Menggantikan 50_add_susfs_in_kernel-4.9.patch)
+            # 6. Python Backport Injector untuk Kernel 3.10 (SUSFS v1.4.2)
             python3 -c '
             import re
 
@@ -843,11 +839,11 @@ jobs:
                 with open("fs/proc/cmdline.c", "w") as f:
                     f.write(s)
 
-            # D. kernel/kallsyms.c -> hook HIDE_KSU_SUSFS_SYMBOLS
+            # D. kernel/kallsyms.c -> hook HIDE_KSU_SUSFS_SYMBOLS (Ganti susfs_def.h -> susfs.h)
             with open("kernel/kallsyms.c", "r") as f:
                 s = f.read()
             if "susfs_is_current_ksu_domain" not in s:
-                s = "#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n#include <linux/susfs_def.h>\nextern bool susfs_is_current_ksu_domain(void);\n#endif\n" + s
+                s = "#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n#include <linux/susfs.h>\nextern bool susfs_is_current_ksu_domain(void);\n#endif\n" + s
                 s = re.sub(
                     r"(static int s_show\(struct seq_file \*m, void \*p\)\s*\{)",
                     r"\1\n#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n\tif (strstr(iter->name, \"ksu_\") || !strncmp(iter->name, \"susfs_\", 6)) {\n\t\tif (!susfs_is_current_ksu_domain()) {\n\t\t\treturn 0;\n\t\t}\n\t}\n#endif",
@@ -858,6 +854,7 @@ jobs:
             '
 
             rm -rf susfs_repo
+
 
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
