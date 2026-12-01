@@ -720,9 +720,6 @@ jobs:
           # 1. Clone SUSFS v1.5.2 (Base kernel-4.9 untuk backport 3.10)
             git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b kernel-4.9 susfs_repo
             cd susfs_repo
-            git fetch --depth=1 origin refs/tags/1.5.2:refs/tags/1.5.2 || true
-            git checkout 1.5.2 || true
-            cd ..
 
             # 2. Salin file inti SUSFS
             cp -f susfs_repo/kernel_patches/fs/susfs.c fs/
