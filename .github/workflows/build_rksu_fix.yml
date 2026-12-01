@@ -795,6 +795,10 @@ jobs:
             patch -p1 --forward --fuzz=3 < ../susfs_repo/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch || true
             cd ..
             sed -i -E 's/(enable_kprobe|disable_kprobe)\(&(execve_kp|newfstatat_kp|faccessat_kp|pts_unix98_lookup_kp)\);/\/\* \1(\&\2); \*\//g' KernelSU/kernel/sucompat.c
+            sed -i 's/#include "sucompat.h"/\/\* #include "sucompat.h" \*\//g' KernelSU/kernel/core_hook.c
+            grep -q "linux/susfs.h" KernelSU/kernel/core_hook.c || sed -i '1i #include <linux/susfs.h>' KernelSU/kernel/core_hook.c
+            [ -f KernelSU/kernel/ksud.c ] && (grep -q "linux/susfs.h" KernelSU/kernel/ksud.c || sed -i '1i #include <linux/susfs.h>' KernelSU/kernel/ksud.c)
+            [ -f KernelSU/kernel/selinux/selinux.c ] && (grep -q "linux/susfs.h" KernelSU/kernel/selinux/selinux.c || sed -i '1i #include <linux/susfs.h>' KernelSU/kernel/selinux/selinux.c)
 
             python3 -c '
           import os, re
