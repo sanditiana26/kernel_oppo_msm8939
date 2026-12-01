@@ -787,7 +787,7 @@ jobs:
           sed -i 's/#include <linux\/sched\/signal.h>/#include <linux\/sched.h>/g' fs/susfs.c
           sed -i 's/#include <linux\/sched\/task.h>/#include <linux\/sched.h>/g' fs/susfs.c
           sed -i 's/ktime_get_boottime_ns()/ktime_to_ns(ktime_get_boottime())/g' fs/susfs.c
-          sed -i 's|#include "../../KernelSU/kernel/sucompat.h"|/* sucompat.h disabled */|g' include/linux/sus_su.h
+          sed -i 's|#include "../../drivers/kernelsu/sucompat.h"|/* sucompat.h disabled */|g' include/linux/sus_su.h
 
           # 5. Patch direktori KernelSU (RKSU) & Perbaiki Hunk Gagal (Makefile & core_hook.c)
           if [ -d "KernelSU" ]; then
@@ -890,16 +890,23 @@ jobs:
               s = f.read()
           if "susfs_is_current_ksu_domain" not in s:
               s = "#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n#include <linux/susfs.h>\nextern bool susfs_is_current_ksu_domain(void);\n#endif\n" + s
-              s = re.sub(
-                  r"(static int s_show\(struct seq_file \*m, void \*p\)\s*\{)",
-                  r"\1\n#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n\tif (strstr(iter->name, \"ksu_\") || !strncmp(iter->name, \"susfs_\", 6)) {\n\t\tif (!susfs_is_current_ksu_domain()) {\n\t\t\treturn 0;\n\t\t}\n\t}\n#endif",
-                  s, count=1
+              hook_kallsyms = (
+                  "struct kallsym_iter *iter = m->private;\n"
+                  "#ifdef CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n"
+                  "\tif (strstr(iter->name, \x22ksu_\x22) || !strncmp(iter->name, \x22susfs_\x22, 6)) {\n"
+                  "\t\tif (!susfs_is_current_ksu_domain()) {\n"
+                  "\t\t\treturn 0;\n"
+                  "\t\t}\n"
+                  "\t}\n"
+                  "#endif"
               )
+              s = s.replace("struct kallsym_iter *iter = m->private;", hook_kallsyms, 1)
               with open("kernel/kallsyms.c", "w") as f:
                   f.write(s)
           '
 
           rm -rf susfs_repo
+
           
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
