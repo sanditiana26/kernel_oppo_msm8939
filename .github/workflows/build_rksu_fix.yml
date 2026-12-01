@@ -788,6 +788,11 @@ jobs:
           sed -i 's/#include <linux\/sched\/task.h>/#include <linux\/sched.h>/g' fs/susfs.c
           sed -i 's/ktime_get_boottime_ns()/ktime_to_ns(ktime_get_boottime())/g' fs/susfs.c
           sed -i 's|#include "../../drivers/kernelsu/sucompat.h"|/* sucompat.h disabled */|g' include/linux/sus_su.h
+          # Perbaiki current_uid().val -> current_uid() (API Kernel 3.10)
+          sed -i 's/current_uid()\.val/current_uid()/g' fs/susfs.c KernelSU/kernel/core_hook.c
+
+          # Perbaiki argumen AT_FDCWD -> (int *)AT_FDCWD pada ksud.c
+          sed -i 's/ksu_handle_execveat_ksud(AT_FDCWD,/ksu_handle_execveat_ksud((int *)AT_FDCWD,/g' KernelSU/kernel/ksud.c
 
           # 5. Patch direktori KernelSU (RKSU) & Perbaiki Hunk Gagal (Makefile & core_hook.c)
           if [ -d "KernelSU" ]; then
