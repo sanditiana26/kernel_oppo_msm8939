@@ -1013,7 +1013,7 @@ jobs:
           echo "=== Cek .config ==="
           grep "CONFIG_KSU" out/.config || echo "CONFIG_KSU NOT FOUND!"
           echo "=== Cek Symbol KernelSU di vmlinux ==="
-          nm out/vmlinux | grep "ksu_" | head -n 20 || echo "KSU SYMBOLS NOT LINKED INTO VMLINUX!Config
+          nm out/vmlinux | grep "ksu_" | head -n 20 || echo "KSU SYMBOLS NOT LINKED INTO VMLINUX!Config"
     - name: Verify SUSFS in vmlinux
       run: |
           grep "CONFIG_KSU_SUSFS=y" out/.config
