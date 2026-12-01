@@ -787,6 +787,7 @@ jobs:
           sed -i 's/#include <linux\/sched\/signal.h>/#include <linux\/sched.h>/g' fs/susfs.c
           sed -i 's/#include <linux\/sched\/task.h>/#include <linux\/sched.h>/g' fs/susfs.c
           sed -i 's/ktime_get_boottime_ns()/ktime_to_ns(ktime_get_boottime())/g' fs/susfs.c
+          sed -i 's|#include "../../drivers/kernelsu/sucompat.h"|#include "../../KernelSU/kernel/sucompat.h"|g' include/linux/sus_su.h
 
           # 5. Patch direktori KernelSU (RKSU) & Perbaiki Hunk Gagal (Makefile & core_hook.c)
           if [ -d "KernelSU" ]; then
