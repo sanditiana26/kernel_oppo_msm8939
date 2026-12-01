@@ -794,6 +794,7 @@ jobs:
             cd KernelSU
             patch -p1 --forward --fuzz=3 < ../susfs_repo/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch || true
             cd ..
+            sed -i -E 's/(enable_kprobe|disable_kprobe)\(&(execve_kp|newfstatat_kp|faccessat_kp|pts_unix98_lookup_kp)\);/\/\* \1(\&\2); \*\//g' KernelSU/kernel/sucompat.c
 
             python3 -c '
           import os, re
