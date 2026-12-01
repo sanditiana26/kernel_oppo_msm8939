@@ -718,7 +718,7 @@ jobs:
           sed -i 's/-Wno-int-conversion//g' KernelSU/kernel/Makefile
           echo 'ccflags-y += -Wno-error -Wno-return-type -Wno-declaration-after-statement' >> KernelSU/kernel/Makefile
           # 1. Clone SUSFS v1.4.2 (Base kernel-4.9 untuk backport 3.10)
-          git clone --depth=1 https://gitlab.com -b 1.4.2-kernel-4.9 susfs_repo
+          git clone --depth=1 https://gitlab.com/simonpunk/susfs4ksu.git -b 1.4.2-kernel-4.9 susfs_repo
 
           # 2. Salin file inti SUSFS ke root kernel
           cp -f susfs_repo/kernel_patches/fs/* fs/
