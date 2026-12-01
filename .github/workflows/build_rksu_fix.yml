@@ -923,6 +923,9 @@ jobs:
           # 2. Pastikan current_uid().val terganti di core_hook.c (baik di KernelSU/kernel maupun drivers/kernelsu)
           find . -path "*/kernelsu/core_hook.c" -o -path "*/KernelSU/kernel/core_hook.c" | xargs -r sed -i 's/current_uid()\.val/current_uid()/g'
 
+          # 3. Hapus makro ksu_access_ok ganda di kernel_compat.h (sudah ada fungsi aslinya di RKSU)
+          find . -path "*/kernelsu/kernel_compat.h" -o -path "*/KernelSU/kernel/kernel_compat.h" | xargs -r sed -i '/#define ksu_access_ok/d'
+          
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
           echo 'CONFIG_LOCALVERSION="-Sanditiana26"' >> arch/arm64/configs/lineageos_a37f_defconfig
