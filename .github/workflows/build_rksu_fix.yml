@@ -828,6 +828,9 @@ jobs:
                       "ccflags-$(CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS) += -DCONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n"
                       "ccflags-$(CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG) += -DCONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\n"
                       "ccflags-$(CONFIG_KSU_SUSFS_OPEN_REDIRECT) += -DCONFIG_KSU_SUSFS_OPEN_REDIRECT\n"
+                      "ccflags-$(CONFIG_KSU_SUSFS_SUS_OVERLAYFS) += -DCONFIG_KSU_SUSFS_SUS_OVERLAYFS\n"
+                      "ccflags-$(CONFIG_KSU_SUSFS_TRY_UMOUNT) += -DCONFIG_KSU_SUSFS_TRY_UMOUNT\n"
+                      "ccflags-$(CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT) += -DCONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT\n"
                   )
                   mk += susfs_flags
                   with open(mk_path, "w") as f:
