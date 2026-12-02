@@ -1026,24 +1026,18 @@ jobs:
                   with open(mnt_h, "w") as f:
                       f.write(mh)
 
-          # Pastikan fs/proc_namespace.c menyembunyikan mount point dari /proc/mounts
+           # Pastikan fs/proc_namespace.c menyembunyikan mount point dari /proc/mounts (Kompatibel C90 & SUSFS 1.4.2)
           pns = "fs/proc_namespace.c"
           if os.path.exists(pns):
               with open(pns, "r") as f:
                   pn = f.read()
               if "linux/susfs.h" not in pn:
                   pn = "#include <linux/susfs.h>\n" + pn
-              if "susfs_is_current_sus_domain" not in pn and "show_vfsmnt" in pn:
+              if "susfs_is_current_ksu_domain" not in pn:
                   pn = re.sub(
-                      r"(static int show_vfsmnt\s*\([^)]*\)\s*\{)",
-                      r"\1\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\tif (susfs_is_current_sus_domain() && r->mnt_id >= DEFAULT_SUS_MNT_ID)\n\t\treturn 0;\n#endif",
-                      pn, count=1
-                  )
-              if "susfs_is_current_sus_domain" not in pn.split("show_mountinfo")[-1] and "show_mountinfo" in pn:
-                  pn = re.sub(
-                      r"(static int show_mountinfo\s*\([^)]*\)\s*\{)",
-                      r"\1\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\tif (susfs_is_current_sus_domain() && r->mnt_id >= DEFAULT_SUS_MNT_ID)\n\t\treturn 0;\n#endif",
-                      pn, count=1
+                      r"(struct mount \*r = real_mount\(mnt\);)",
+                      r"\1\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\tif (!susfs_is_current_ksu_domain() && r->mnt_id >= 500000)\n\t\treturn 0;\n#endif",
+                      pn
                   )
               with open(pns, "w") as f:
                   f.write(pn)
