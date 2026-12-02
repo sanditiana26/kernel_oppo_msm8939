@@ -1026,17 +1026,17 @@ jobs:
                   with open(mnt_h, "w") as f:
                       f.write(mh)
 
-           # Pastikan fs/proc_namespace.c menyembunyikan mount point dari /proc/mounts (Kompatibel C90 & SUSFS 1.4.2)
+          # 3. Pastikan fs/proc_namespace.c menyembunyikan mount point dari /proc/mounts (Kompatibel ISO C90)
           pns = "fs/proc_namespace.c"
           if os.path.exists(pns):
               with open(pns, "r") as f:
                   pn = f.read()
-              if "linux/susfs.h" not in pn:
-                  pn = "#include <linux/susfs.h>\n" + pn
               if "susfs_is_current_ksu_domain" not in pn:
+                  pn = "#include <linux/susfs.h>\nextern bool susfs_is_current_ksu_domain(void);\n" + pn
+                  # Sisipkan tepat sebelum seq_path / seq_puts pertama setelah struct mount *r
                   pn = re.sub(
-                      r"(struct mount \*r = real_mount\(mnt\);)",
-                      r"\1\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\tif (!susfs_is_current_ksu_domain() && r->mnt_id >= 500000)\n\t\treturn 0;\n#endif",
+                      r"(struct mount \*r = real_mount\(mnt\);[\s\S]*?)(\n\s*(?:if\s*\(r->mnt_ns|seq_))",
+                      r"\1\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\n\tif (!susfs_is_current_ksu_domain() && r->mnt_id >= 500000)\n\t\treturn 0;\n#endif\2",
                       pn
                   )
               with open(pns, "w") as f:
