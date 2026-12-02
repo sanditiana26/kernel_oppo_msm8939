@@ -931,17 +931,20 @@ jobs:
 
           # 4. Tambahkan stub weak untuk 4 simbol vmlinux yang hilang
           python3 -c 'open("fs/susfs.c", "a").write("\n#include <linux/seq_file.h>\nbool __attribute__((weak)) susfs_is_current_ksu_domain(void) { return false; }\nint __attribute__((weak)) susfs_spoof_cmdline_or_bootconfig(struct seq_file *m) { return 1; }\nint __attribute__((weak)) sus_su_fifo_init(int *maj_dev_num, char *drv_path) { return 0; }\nint __attribute__((weak)) sus_su_fifo_exit(int *maj_dev_num, char *drv_path) { return 0; }\n")'
+        
+          
+          # 1. Fix kompatibilitas SUSFS 1.4.2 di core_hook.c untuk Kernel 3.10
+          python3 - << 'EOF'
+            import os
 
-          # Fix kompatibilitas SUSFS 1.4.2 di core_hook.c untuk Kernel 3.10
-          core_hook_path = "drivers/kernelsu/core_hook.c"
-          if os.path.exists(core_hook_path):
-              with open(core_hook_path, "r") as f:
-                  ch = f.read()
-              # 1. Hapus .val pada new_uid dan old_uid
-              ch = ch.replace("new_uid.val", "new_uid")
-              ch = ch.replace("old_uid.val", "old_uid")
-              with open(core_hook_path, "w") as f:
-                  f.write(ch)
+          for path in ["KernelSU/kernel/core_hook.c", "drivers/kernelsu/core_hook.c", "kernel/core_hook.c"]:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      ch = f.read()
+                  ch = ch.replace("new_uid.val", "new_uid")
+                  ch = ch.replace("old_uid.val", "old_uid")
+                  with open(path, "w") as f:
+                      f.write(ch)
 
           # 2. Tambahkan android_kabi_reserved1 ke struct task_struct di include/linux/sched.h
           sched_path = "include/linux/sched.h"
@@ -956,7 +959,7 @@ jobs:
                   )
                   with open(sched_path, "w") as f:
                       f.write(sched)
-
+          EOF
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
           echo 'CONFIG_LOCALVERSION="-Sanditiana26"' >> arch/arm64/configs/lineageos_a37f_defconfig
