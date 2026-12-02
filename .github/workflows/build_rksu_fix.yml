@@ -1103,6 +1103,49 @@ jobs:
                   with open(path, "w") as f:
                       f.write(ch)
           EOF
+          # 6E. Fix Undefined Reference + Pengganti Penuh Hunk #7 (Try Umount) di core_hook.c
+          find susfs_repo/kernel_patches -name "50_*.patch" -exec patch -p1 --forward --fuzz=3 -i {} \; || true
+
+          python3 - << 'EOF'
+          import os, re
+
+          for path in ["drivers/kernelsu/core_hook.c", "KernelSU/kernel/core_hook.c"]:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      ch = f.read()
+
+                  # 1. Definisikan helper SELinux untuk menghindari error undefined reference
+                  if "ksu_get_zygote_sid(" not in ch.split("ksu_handle_setuid")[0]:
+                      helper_funcs = (
+                          "#include <linux/cred.h>\n"
+                          "static inline u32 ksu_get_zygote_sid(void) {\n"
+                          "\tu32 sid = 0;\n"
+                          "\tsecurity_secctx_to_secid(\"u:r:zygote:s0\", strlen(\"u:r:zygote:s0\"), &sid);\n"
+                          "\treturn sid;\n"
+                          "}\n"
+                          "static inline u32 ksu_get_current_sid(void) {\n"
+                          "\tu32 sid = 0;\n"
+                          "\tsecurity_task_getsecid(current, &sid);\n"
+                          "\treturn sid;\n"
+                          "}\n"
+                      )
+                      ch = re.sub(
+                          r"(int\s+ksu_handle_setuid\s*\()",
+                          helper_funcs + r"\1",
+                          ch, count=1
+                      )
+
+                  # 2. Pengganti penuh Hunk #7: Panggil susfs_try_umount untuk semua aplikasi (UID >= 10000)
+                  if "susfs_try_umount(" not in ch and "ksu_handle_setuid" in ch:
+                      ch = re.sub(
+                          r"(int\s+ksu_handle_setuid\s*\([^)]*\)\s*\{)",
+                          r"\1\n#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT\n\tif (new_uid >= 10000)\n\t\tsusfs_try_umount(new_uid);\n#endif",
+                          ch, count=1
+                      )
+
+                  with open(path, "w") as f:
+                      f.write(ch)
+          EOF
 
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
