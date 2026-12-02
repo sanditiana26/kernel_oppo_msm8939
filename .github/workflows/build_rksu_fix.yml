@@ -1053,7 +1053,57 @@ jobs:
                   f.write(nsc)
           EOF
 
-          
+          # 6D. Fix Struct KABI (fs.h & sched.h) + Bersihkan Duplikasi core_hook.c RKSU Legacy
+          python3 - << 'EOF'
+          import os, re
+
+          # 1. Tambahkan android_kabi_reserved1..3 pada struct inode & struct super_block di include/linux/fs.h
+          fs_h = "include/linux/fs.h"
+          if os.path.exists(fs_h):
+              with open(fs_h, "r") as f:
+                  fsh = f.read()
+              if "android_kabi_reserved1" not in fsh:
+                  fsh = fsh.replace(
+                      "struct inode {",
+                      "struct inode {\n\tu64 android_kabi_reserved1;\n\tu64 android_kabi_reserved2;",
+                      1
+                  )
+                  fsh = fsh.replace(
+                      "struct super_block {",
+                      "struct super_block {\n\tu64 android_kabi_reserved1;\n\tu64 android_kabi_reserved2;\n\tu64 android_kabi_reserved3;",
+                      1
+                  )
+                  with open(fs_h, "w") as f:
+                      f.write(fsh)
+
+          # 2. Tambahkan android_kabi_reserved1 pada struct user_struct di include/linux/sched.h
+          sched_h = "include/linux/sched.h"
+          if os.path.exists(sched_h):
+              with open(sched_h, "r") as f:
+                  sh = f.read()
+              if "struct user_struct {" in sh:
+                  sh = re.sub(
+                      r"(struct user_struct\s*\{)",
+                      r"\1\n\tu64 android_kabi_reserved1;",
+                      sh, count=1
+                  )
+                  with open(sched_h, "w") as f:
+                      f.write(sh)
+
+          # 3. Fix duplikasi is_zygote_child & label out_try_umount di drivers/kernelsu/core_hook.c
+          for path in ["drivers/kernelsu/core_hook.c", "KernelSU/kernel/core_hook.c"]:
+              if os.path.exists(path):
+                  with open(path, "r") as f:
+                      ch = f.read()
+                  # Hapus deklarasi kedua is_zygote_child hasil patch SUSFS agar tidak redefinition
+                  ch = ch.replace("bool is_zygote_child = is_zygote(old->security);", "is_zygote_child = is_zygote(old->security);")
+                  # Ganti goto out_try_umount dengan return 0 atau tambahkan label jika belum ada
+                  if "goto out_try_umount;" in ch and "out_try_umount:" not in ch:
+                      ch = ch.replace("goto out_try_umount;", "return 0;")
+                  with open(path, "w") as f:
+                      f.write(ch)
+          EOF
+
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
           echo 'CONFIG_LOCALVERSION="-Sanditiana26"' >> arch/arm64/configs/lineageos_a37f_defconfig
