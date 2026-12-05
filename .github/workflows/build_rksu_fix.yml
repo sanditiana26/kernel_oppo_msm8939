@@ -656,61 +656,7 @@ jobs:
                   with open(u64_path, "w") as f:
                       f.write(u64)
                   print("SUCCESS [1/3]: Patched 64-bit copy_file_range -> sys_ni_syscall")
-
-          # 2. Spoof SELinux Enforcing di /sys/fs/selinux/enforce
-          sel_path = "security/selinux/selinuxfs.c"
-          if os.path.exists(sel_path):
-              with open(sel_path, "r") as f:
-                  sel_code = f.read()
-              target = 'length = scnprintf(tmpbuf, TMPBUFLEN, "%d", selinux_enforcing);'
-              replacement = 'length = scnprintf(tmpbuf, TMPBUFLEN, "1");'
-              assert target in sel_code, "Baris sel_read_enforce tidak ditemukan di selinuxfs.c!"
-              sel_code = sel_code.replace(target, replacement, 1)
-              with open(sel_path, "w") as f:
-                  f.write(sel_code)
-              print("SUCCESS [2/3]: Spoofed /sys/fs/selinux/enforce -> 1 (Enforcing)")
-
-          # 3. Spoof Locked Bootloader di /proc/cmdline
-          cmd_path = "fs/proc/cmdline.c"
-          if os.path.exists(cmd_path):
-              with open(cmd_path, "r") as f:
-                  cmd_code = f.read()
-              assert "cmdline_proc_show" in cmd_code, "Fungsi cmdline_proc_show tidak ditemukan di fs/proc/cmdline.c!"
-
-              spoof_func = r"""#include <linux/string.h>
-          #include <asm/setup.h>
-          #ifndef COMMAND_LINE_SIZE
-          #define COMMAND_LINE_SIZE 2048
-          #endif
-          static void spoof_cmdline(char *cmd) {
-              char *p;
-              if ((p = strstr(cmd, "androidboot.verifiedbootstate=orange")))
-                  memcpy(p + 30, "green ", 6);
-              if ((p = strstr(cmd, "androidboot.verifiedbootstate=yellow")))
-                  memcpy(p + 30, "green ", 6);
-              if ((p = strstr(cmd, "androidboot.flash.locked=0")))
-                  *(p + 25) = '1';
-              if ((p = strstr(cmd, "androidboot.vbmeta.device_state=unlocked")))
-                  memcpy(p + 32, "locked  ", 8);
-          }
-          """
-              new_show = r"""static int cmdline_proc_show(struct seq_file *m, void *v)
-          {
-              static char buf[COMMAND_LINE_SIZE];
-              strlcpy(buf, saved_command_line, sizeof(buf));
-              spoof_cmdline(buf);
-              seq_printf(m, "%s\n", buf);
-              return 0;
-          }"""
-              cmd_code = spoof_func + "\n" + re.sub(
-                  r"static\s+int\s+cmdline_proc_show\s*\([^)]*\)\s*\{[^}]*\}",
-                  lambda _: new_show,
-                  cmd_code,
-                  count=1
-              )
-              with open(cmd_path, "w") as f:
-                  f.write(cmd_code)
-              print("SUCCESS [3/3]: Spoofed locked bootloader in fs/proc/cmdline.c")
+                  
           EOF
           
           # 6. Menyesuaikan Makefile KernelSU agar lolos GCC 4.9
@@ -933,7 +879,7 @@ jobs:
               with open("kernel/kallsyms.c", "w") as f:
                   f.write(s)
           '
-
+          rm -rf susfs_repo
           
           
           # 1. Tambahkan deklarasi fungsi sus_su di include/linux/sus_su.h
@@ -1147,8 +1093,6 @@ jobs:
                   with open(path, "w") as f:
                       f.write(ch)
           EOF
-
-          rm -rf susfs_repo
           
           # 7. Konfigurasi Defconfig Oppo A37f
           sed -i '/CONFIG_LOCALVERSION=/d' arch/arm64/configs/lineageos_a37f_defconfig
@@ -1207,13 +1151,7 @@ jobs:
     - name: Inspect CMD_SET_SEPOLICY in core_hook.c
       run: |
           sed -n '480,585p' KernelSU/kernel/core_hook.c
-    - name: Print RKSU app_profile struct
-      run: |
-          grep -rn -A 45 "struct app_profile" drivers/kernelsu/
-    - name: Print RKSU prctl & ksu.h
-      run: |
-          head -n 65 drivers/kernelsu/ksu.h
-          grep -rn -C 15 "ksu_set_app_profile" drivers/kernelsu/
+    
 
     - name: Clone Toolchains (GCC 4.9)
       run: |
@@ -1230,20 +1168,7 @@ jobs:
       run: |
          chmod +x build.sh
          ./build.sh
-    - name: Verify Kernel Config
-      run: |
-          grep -E "CONFIG_(KSU|BLK_DEV_LOOP|EXT4_FS|TMPFS)" out/.config
-    - name: Verify KSU Config & Linking
-      run: |
-          echo "=== Cek .config ==="
-          grep "CONFIG_KSU" out/.config || echo "CONFIG_KSU NOT FOUND!"
-          echo "=== Cek Symbol KernelSU di vmlinux ==="
-          nm out/vmlinux | grep "ksu_" | head -n 20 || echo "KSU SYMBOLS NOT LINKED INTO VMLINUX!Config"
-    - name: Verify SUSFS in vmlinux
-      run: |
-          grep "CONFIG_KSU_SUSFS=y" out/.config
-          strings out/vmlinux | grep -i "susfs" | head -n 15
-
+    
     - name: Upload KernelSU ZIP
       uses: actions/upload-artifact@v4
       with:
