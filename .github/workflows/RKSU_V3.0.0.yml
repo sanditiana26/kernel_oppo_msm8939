@@ -291,7 +291,7 @@ jobs:
               if "_orig_is_manager_apk" not in txt:
                   txt = re.sub(
                       r"bool\s+is_manager_apk\s*\([^)]*\)\s*\{",
-                      "bool is_manager_apk(char *path) { return true; } static bool __unused _orig_is_manager_apk(char *path) {",
+                      "bool is_manager_apk(char *path) { return true; } static bool __attribute__((unused)) _orig_is_manager_apk(char *path) {",
                       txt,
                       count=1
                   )
