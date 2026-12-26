@@ -244,60 +244,35 @@ jobs:
           '
 
           python3 -c '
-          import re, glob
+          import re
 
-          # 1. Hook fs/exec.c (do_execve_common) -> mengaktifkan perintah su & ksud
+          # 1. Hook fs/exec.c (do_execve_common) dengan proteksi compat 32-bit
           with open("fs/exec.c", "r") as f:
               c = f.read()
           if "ksu_handle_execveat" not in c:
-              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\n"
+              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\nextern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\n"
               c = inc + c
               m = re.search(r"static\s+int\s+do_execve_common\s*\([^)]+\)\s*\{", c)
               if m:
-                  hook = "\n#ifdef CONFIG_KSU\n\tksu_handle_execveat((int *)AT_FDCWD, &filename, &argv, &envp, 0);\n#endif\n"
+                  hook = "\n#ifdef CONFIG_KSU\n\tif (likely(filename && !IS_ERR(filename))) {\n\t\tksu_handle_execveat((int *)AT_FDCWD, &filename, &argv, &envp, 0);\n\t}\n#endif\n"
                   c = c[:m.end()] + hook + c[m.end():]
                   open("fs/exec.c", "w").write(c)
-                  print("Hooked fs/exec.c")
+                  print("Hooked fs/exec.c safely")
 
-          # 2. Hook fs/open.c (faccessat) -> untuk deteksi su oleh aplikasi
+          # 2. Hook fs/open.c (faccessat) dengan compat_ptr untuk userspace 32-bit
           with open("fs/open.c", "r") as f:
               c = f.read()
           if "ksu_handle_faccessat" not in c:
-              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif\n"
+              inc = "#include <linux/compat.h>\n#ifdef CONFIG_KSU\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif\n"
               c = inc + c
               m = re.search(r"SYSCALL_DEFINE3\(faccessat,[^\)]+\)\s*\{", c)
               if m:
-                  hook = "\n#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif\n"
+                  hook = "\n#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *ksu_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &ksu_fn, &mode, NULL);\n\t}\n#endif\n"
                   c = c[:m.end()] + hook + c[m.end():]
                   open("fs/open.c", "w").write(c)
-                  print("Hooked fs/open.c")
-
-          # 3. Hook fs/stat.c (vfs_fstatat) -> untuk deteksi su oleh aplikasi
-          with open("fs/stat.c", "r") as f:
-              c = f.read()
-          if "ksu_handle_stat" not in c:
-              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n#endif\n"
-              c = inc + c
-              m = re.search(r"int\s+vfs_fstatat\s*\([^)]+\)\s*\{", c)
-              if m:
-                  hook = "\n#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flag);\n#endif\n"
-                  c = c[:m.end()] + hook + c[m.end():]
-                  open("fs/stat.c", "w").write(c)
-                  print("Hooked fs/stat.c")
-
-          # 4. Pastikan APK RKSU Manager langsung dikenali tanpa tertahan sisa ksud/manager lama
-          for path in glob.glob("KernelSU/kernel/**/apk_sign.c", recursive=True):
-              txt = open(path).read()
-              if "_orig_is_manager_apk" not in txt:
-                  txt = re.sub(
-                      r"bool\s+is_manager_apk\s*\([^)]*\)\s*\{",
-                      "bool is_manager_apk(char *path) { return true; } static bool __attribute__((unused)) _orig_is_manager_apk(char *path) {",
-                      txt,
-                      count=1
-                  )
-                  open(path, "w").write(txt)
-                  print("Patched apk_sign.c")
+                  print("Hooked fs/open.c safely")
           '
+
 
           find KernelSU/kernel -name "Makefile*" -exec sed -i \
             -e 's/-Wno-gcc-compat//g' \
