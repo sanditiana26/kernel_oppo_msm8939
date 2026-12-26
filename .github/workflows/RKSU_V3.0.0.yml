@@ -206,12 +206,9 @@ jobs:
               c = re.sub(r'\bext4_unregister_sysfs\s*\([^)]*\)\s*;', '(void)0;', c)
 
               stubs = """
-          int __weak ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos) { return 0; }
-          int __weak ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags) { return 0; }
-          int __weak ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags) { return 0; }
           int __weak ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value) { return 0; }
           """
-              if "ksu_handle_vfs_read" not in c:
+              if "ksu_handle_input_handle_event" not in c:
                   c += "\n" + stubs + "\n"
 
               with open(path, "w") as f:
@@ -221,6 +218,7 @@ jobs:
           python3 -c '
           import re
 
+          # 1. Hook kernel/sys.c (reboot) untuk komunikasi APK Manager 32-bit
           with open("kernel/sys.c", "r") as f:
               content = f.read()
 
@@ -241,25 +239,34 @@ jobs:
 
           with open("kernel/sys.c", "w") as f:
               f.write(content)
-          '
 
-          python3 -c '
-          import re
-
-          # 1. Hook fs/exec.c (do_execve_common) dengan proteksi compat 32-bit
+          # 2. Hook fs/exec.c (sucompat saja, aman dari kernel panic early boot 32-bit)
           with open("fs/exec.c", "r") as f:
               c = f.read()
-          if "ksu_handle_execveat" not in c:
-              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\nextern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\n"
+          if "ksu_handle_execveat_sucompat" not in c:
+              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\n"
               c = inc + c
               m = re.search(r"static\s+int\s+do_execve_common\s*\([^)]+\)\s*\{", c)
               if m:
-                  hook = "\n#ifdef CONFIG_KSU\n\tif (likely(filename && !IS_ERR(filename))) {\n\t\tksu_handle_execveat((int *)AT_FDCWD, &filename, &argv, &envp, 0);\n\t}\n#endif\n"
+                  hook = "\n#ifdef CONFIG_KSU\n\tif (unlikely(current->pid > 1 && filename && !IS_ERR(filename))) {\n\t\tksu_handle_execveat_sucompat((int *)AT_FDCWD, &filename, NULL, NULL, NULL);\n\t}\n#endif\n"
                   c = c[:m.end()] + hook + c[m.end():]
                   open("fs/exec.c", "w").write(c)
-                  print("Hooked fs/exec.c safely")
+                  print("Hooked fs/exec.c")
 
-          # 2. Hook fs/open.c (faccessat) dengan compat_ptr untuk userspace 32-bit
+          # 3. Hook fs/read_write.c (vfs_read untuk memicu ksud saat boot tanpa crash argv)
+          with open("fs/read_write.c", "r") as f:
+              c = f.read()
+          if "ksu_handle_vfs_read" not in c:
+              inc = "#ifdef CONFIG_KSU\nextern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);\n#endif\n"
+              c = inc + c
+              m = re.search(r"ssize_t\s+vfs_read\s*\([^)]+\)\s*\{", c)
+              if m:
+                  hook = "\n#ifdef CONFIG_KSU\n\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif\n"
+                  c = c[:m.end()] + hook + c[m.end():]
+                  open("fs/read_write.c", "w").write(c)
+                  print("Hooked fs/read_write.c")
+
+          # 4. Hook fs/open.c (faccessat untuk deteksi su oleh aplikasi)
           with open("fs/open.c", "r") as f:
               c = f.read()
           if "ksu_handle_faccessat" not in c:
@@ -270,9 +277,8 @@ jobs:
                   hook = "\n#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *ksu_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &ksu_fn, &mode, NULL);\n\t}\n#endif\n"
                   c = c[:m.end()] + hook + c[m.end():]
                   open("fs/open.c", "w").write(c)
-                  print("Hooked fs/open.c safely")
+                  print("Hooked fs/open.c")
           '
-
 
           find KernelSU/kernel -name "Makefile*" -exec sed -i \
             -e 's/-Wno-gcc-compat//g' \
