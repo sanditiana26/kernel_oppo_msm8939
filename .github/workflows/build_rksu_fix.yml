@@ -1117,6 +1117,42 @@ jobs:
           echo 'CONFIG_KSU_SUSFS_TRY_UMOUNT=y' >> arch/arm64/configs/lineageos_a37f_defconfig
           echo 'CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y' >> arch/arm64/configs/lineageos_a37f_defconfig
           echo 'CONFIG_KSU_SUSFS_SUS_SU=n' >> arch/arm64/configs/lineageos_a37f_defconfig
+
+          # 8. SELinux Enforcing & Tweak Multitasking (RAM 2GB)
+          sed -i '/CONFIG_SECURITY_SELINUX/d' arch/arm64/configs/lineageos_a37f_defconfig
+          sed -i '/CONFIG_DEFAULT_SECURITY/d' arch/arm64/configs/lineageos_a37f_defconfig
+          sed -i '/CONFIG_ZRAM/d' arch/arm64/configs/lineageos_a37f_defconfig
+          sed -i '/CONFIG_ZSMALLOC/d' arch/arm64/configs/lineageos_a37f_defconfig
+          sed -i '/CONFIG_KSM/d' arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_SECURITY_SELINUX=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_SECURITY_SELINUX_BOOTPARAM=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_SECURITY_SELINUX_BOOTPARAM_VALUE=1' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_SECURITY_SELINUX_DEVELOP=n' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_SECURITY_SELINUX_AVC_STATS=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_DEFAULT_SECURITY_SELINUX=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_ZSMALLOC=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_ZRAM=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_CRYPTO_LZ4=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+          echo 'CONFIG_KSM=y' >> arch/arm64/configs/lineageos_a37f_defconfig
+    - name: Inject Enforcing Cmdline & Runtime Multitasking Tweaks
+      run: |
+          find . -maxdepth 3 -name "*.sh" -exec sed -i 's/androidboot.selinux=permissive/androidboot.selinux=enforcing/g' {} +
+          if [ -d "AnyKernel3" ]; then
+            mkdir -p AnyKernel3/overlay.d
+            cat << 'EOF' > AnyKernel3/overlay.d/init.multitasking.rc
+          on property:sys.boot_completed=1
+              write /proc/sys/vm/swappiness 100
+              write /proc/sys/vm/vfs_cache_pressure 80
+              write /proc/sys/vm/dirty_ratio 15
+              write /proc/sys/vm/dirty_background_ratio 5
+              write /proc/sys/vm/page-cluster 0
+              write /sys/kernel/mm/ksm/run 1
+              write /sys/kernel/mm/ksm/sleep_millisecs 1000
+              write /sys/kernel/mm/ksm/pages_to_scan 100
+              write /sys/module/lowmemorykiller/parameters/minfree "15360,19200,23040,26880,34400,43520"
+          EOF
+          fi
+
     - name: Fix AVC Denied Kamera & Senter
       run: |
           python3 << 'EOF'
