@@ -332,33 +332,60 @@ jobs:
           python3 -c '
           import os, re
 
-          # 1. Hook syscall reboot di kernel/sys.c TANPA menambah #include <linux/compat.h>
+          # 1. Bersihkan & Hook kernel/sys.c (sys_reboot)
           with open("kernel/sys.c", "r") as f:
               sys_c = f.read()
 
-          sys_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?ksu_handle_sys_reboot[\s\S]*?#endif\n?", "", sys_c)
+          # Hapus sisa #include <linux/compat.h> yang merusak SET_ENDIAN & hook lama
+          sys_c = sys_c.replace("#include <linux/compat.h>\n", "")
+          sys_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?#endif\n?", "", sys_c)
 
-          reboot_hook = """#ifdef CONFIG_KSU
-          \tif (magic1 == 0xdeadbeef) {
-          \t\tvoid __user *u_arg = is_compat_task() ? compat_ptr((unsigned long)arg) : arg;
-          \t\tksu_handle_sys_reboot(magic1, magic2, cmd, &u_arg);
-          \t}
-          #endif"""
+          reboot_decl = "#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n"
+          sys_c = sys_c.replace("SYSCALL_DEFINE4(reboot,", reboot_decl + "SYSCALL_DEFINE4(reboot,", 1)
 
-          if "ksu_handle_sys_reboot" not in sys_c:
-              sys_c = sys_c.replace(
-                  "SYSCALL_DEFINE4(reboot,",
-                  "#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\nSYSCALL_DEFINE4(reboot,",
-                  1
-              )
-
-          m_reb = re.search(r"SYSCALL_DEFINE4\(reboot,[^\)]+\)\s*\{", sys_c)
+          # Letakkan hook setelah baris kosong pertama di dalam SYSCALL_DEFINE4(reboot) agar patuh ISO C90
+          m_reb = re.search(r"(SYSCALL_DEFINE4\(reboot,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", sys_c)
           if m_reb:
-              sys_c = sys_c[:m_reb.end()] + "\n" + reboot_hook + "\n" + sys_c[m_reb.end():]
+              hook_reb = "#ifdef CONFIG_KSU\n\tif (magic1 == 0xdeadbeef) {\n\t\tvoid __user *u_arg = is_compat_task() ? compat_ptr((unsigned long)arg) : arg;\n\t\tksu_handle_sys_reboot(magic1, magic2, cmd, &u_arg);\n\t}\n#endif\n"
+              sys_c = sys_c[:m_reb.end()] + hook_reb + sys_c[m_reb.end():]
           with open("kernel/sys.c", "w") as f:
               f.write(sys_c)
 
-          # 2. Perbaiki supercalls.c: aktifkan .compat_ioctl dengan compat_ptr
+          # 2. Hook fs/open.c (faccessat) dengan extern & patuh ISO C90 (setelah deklarasi variabel)
+          with open("fs/open.c", "r") as f:
+              open_c = f.read()
+
+          open_c = open_c.replace("#include <linux/compat.h>\n", "")
+          open_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?#endif\n?", "", open_c)
+
+          facc_decl = "#ifdef CONFIG_KSU\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif\n"
+          open_c = open_c.replace("SYSCALL_DEFINE3(faccessat,", facc_decl + "SYSCALL_DEFINE3(faccessat,", 1)
+
+          m_open = re.search(r"(SYSCALL_DEFINE3\(faccessat,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", open_c)
+          if m_open:
+              hook_open = "#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &k_fn, &mode, NULL);\n\t}\n#endif\n"
+              open_c = open_c[:m_open.end()] + hook_open + open_c[m_open.end():]
+          with open("fs/open.c", "w") as f:
+              f.write(open_c)
+
+          # 3. Hook fs/stat.c (fstatat64) dengan extern & patuh ISO C90
+          with open("fs/stat.c", "r") as f:
+              stat_c = f.read()
+
+          stat_c = stat_c.replace("#include <linux/compat.h>\n", "")
+          stat_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?#endif\n?", "", stat_c)
+
+          stat_decl = "#ifdef CONFIG_KSU\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n#endif\n"
+          if "SYSCALL_DEFINE4(fstatat64," in stat_c:
+              stat_c = stat_c.replace("SYSCALL_DEFINE4(fstatat64,", stat_decl + "SYSCALL_DEFINE4(fstatat64,", 1)
+              m_stat = re.search(r"(SYSCALL_DEFINE4\(fstatat64,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", stat_c)
+              if m_stat:
+                  hook_stat = "#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_stat(&dfd, &k_fn, &flag);\n\t}\n#endif\n"
+                  stat_c = stat_c[:m_stat.end()] + hook_stat + stat_c[m_stat.end():]
+          with open("fs/stat.c", "w") as f:
+              f.write(stat_c)
+
+          # 4. Perbaiki supercalls.c: aktifkan .compat_ioctl dengan compat_ptr
           ksu_dir = "drivers/kernelsu" if os.path.exists("drivers/kernelsu") else "KernelSU/kernel"
           sc_path = os.path.join(ksu_dir, "supercalls.c")
           with open(sc_path, "r") as f:
@@ -378,7 +405,7 @@ jobs:
           with open(sc_path, "w") as f:
               f.write(sc)
 
-          # 3. Cegah Kernel Panic saat Termux memanggil su / execve di Kernel 3.10
+          # 5. Cegah Kernel Panic saat Termux memanggil su / execve di Kernel 3.10
           suc_path = os.path.join(ksu_dir, "sucompat.c")
           with open(suc_path, "r") as f:
               suc = f.read()
@@ -388,28 +415,9 @@ jobs:
           with open(suc_path, "w") as f:
               f.write(suc)
 
-          # 4. Hook fs/open.c & fs/stat.c TANPA menambah #include <linux/compat.h>
-          for fn, sym, pat, rep in [
-              ("fs/open.c", "ksu_handle_faccessat", r"SYSCALL_DEFINE3\(faccessat,[^\)]+\)\s*\{",
-               "\n#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &k_fn, &mode, NULL);\n\t}\n#endif\n"),
-              ("fs/stat.c", "ksu_handle_stat", r"SYSCALL_DEFINE4\(fstatat64,[^\)]+\)\s*\{",
-               "\n#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_stat(&dfd, &k_fn, &flag);\n\t}\n#endif\n")
-          ]:
-              with open(fn, "r") as f:
-                  c = f.read()
-              c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?" + sym + r"[\s\S]*?#endif\n?", "", c)
-              m = re.search(pat, c)
-              if m:
-                  c = c[:m.end()] + rep + c[m.end():]
-                  with open(fn, "w") as f:
-                      f.write(c)
-
-          print("Patched cleanly without header conflicts!")
+          print("All hooks & C90 declarations fixed!")
           '
 
-
-
-    
     - name: Clone Toolchains (GCC 4.9)
       run: |
           GH="https://github.com"
