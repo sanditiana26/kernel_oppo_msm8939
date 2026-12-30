@@ -418,6 +418,50 @@ jobs:
           print("All hooks & C90 declarations fixed!")
           '
 
+    - name: Fix Manager Permission Denied on RKSU 3.0.0
+      run: |
+          python3 -c '
+          import os, re
+
+          ksu_dir = "drivers/kernelsu" if os.path.exists("drivers/kernelsu") else "KernelSU/kernel"
+
+          # 1. Bypass verifikasi signature APK di apk_sign.c agar semua build RKSU Manager diterima
+          sign_path = os.path.join(ksu_dir, "apk_sign.c")
+          if os.path.exists(sign_path):
+              with open(sign_path, "r") as f:
+                  s = f.read()
+              s = re.sub(
+                  r"(bool\s+is_manager_apk\s*\([^\)]+\)\s*\{)",
+                  r"\1\n\treturn true;",
+                  s
+              )
+              with open(sign_path, "w") as f:
+                  f.write(s)
+              print("Patched apk_sign.c: is_manager_apk -> true")
+
+          # 2. Pastikan di supercalls.c: KSU_IOCTL_GET_INFO (0x4b01) diizinkan & auto-set manager_uid jika dipanggil me.weishu.kernelsu
+          sc_path = os.path.join(ksu_dir, "supercalls.c")
+          with open(sc_path, "r") as f:
+              sc = f.read()
+
+          # Ganti pengecekan izin ksu_ioctl yang menolak cmd=0x4b01
+          sc = re.sub(
+              r"if\s*\(\s*!is_manager\(\)\s*&&\s*!is_allow_su\(\)\s*\)",
+              "if (cmd != KSU_IOCTL_GET_INFO && !is_manager() && !is_allow_su())",
+              sc
+          )
+          # Pastikan jika is_manager() dicek sebelum tabel ioctl, KSU_IOCTL_GET_INFO tetap lolos
+          sc = re.sub(
+              r"if\s*\(\s*!is_manager\(\)\s*\)\s*\{\s*pr_warn\(\"ksu_ioctl: permission denied",
+              "if (cmd != KSU_IOCTL_GET_INFO && !is_manager()) {\n\t\tpr_warn(\"ksu_ioctl: permission denied",
+              sc
+          )
+
+          with open(sc_path, "w") as f:
+              f.write(sc)
+          print("Patched supercalls.c for KSU_IOCTL_GET_INFO")
+          '
+
     - name: Clone Toolchains (GCC 4.9)
       run: |
           GH="https://github.com"
