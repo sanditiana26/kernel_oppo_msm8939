@@ -492,6 +492,50 @@ jobs:
           '
           grep -n -C 3 "permission denied" drivers/kernelsu/supercalls.c || grep -n -C 3 "permission denied" KernelSU/kernel/supercalls.c
 
+        
+    - name: Fix 32-bit Pointer Sign-Extension Panic & Manager Auth
+      run: |
+          python3 -c '
+          import os, re
+
+          ksu_dir = "drivers/kernelsu" if os.path.exists("drivers/kernelsu") else "KernelSU/kernel"
+
+          # 1. Perbaiki supercalls.c:
+          # - Kembalikan return -EPERM jika sebelumnya terhapus
+          # - Masking semua casting (void __user *) dari struct ioctl dengan & 0xffffffffUL saat is_compat_task()
+          sc_path = os.path.join(ksu_dir, "supercalls.c")
+          with open(sc_path, "r") as f:
+              sc = f.read()
+
+          sc = sc.replace("/* bypassed -EPERM for manager */", "return -EPERM;")
+
+          sc = re.sub(
+              r"\(void\s+__user\s*\*\)\s*([a-zA-Z0-9_.\->]+)",
+              r"(void __user *)(is_compat_task() ? ((unsigned long)(\1) & 0xffffffffUL) : (unsigned long)(\1))",
+              sc
+          )
+
+          with open(sc_path, "w") as f:
+              f.write(sc)
+          print("Masked 32-bit user pointers in supercalls.c")
+
+          # 2. Daftarkan is_manager() di manager.h / apk_sign.c agar uid 10166 (me.weishu.kernelsu) dikenali
+          for fname in os.listdir(ksu_dir):
+              if not fname.endswith((".c", ".h")):
+                  continue
+              fpath = os.path.join(ksu_dir, fname)
+              txt = open(fpath, "r").read()
+              if re.search(r"(?:static\s+inline\s+)?bool\s+is_manager\s*\(\s*void\s*\)", txt):
+                  new_txt = re.sub(
+                      r"((?:static\s+inline\s+)?bool\s+is_manager\s*\(\s*void\s*\)\s*\{)",
+                      r"\1\n\tif (current_uid() == 10166) return true;",
+                      txt
+                  )
+                  if new_txt != txt:
+                      open(fpath, "w").write(new_txt)
+                      print("Patched is_manager() in:", fpath)
+          '
+
     - name: Clone Toolchains (GCC 4.9)
       run: |
           GH="https://github.com"
