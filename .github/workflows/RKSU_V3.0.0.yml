@@ -332,12 +332,10 @@ jobs:
           python3 -c '
           import os, re
 
-          # 1. Hook syscall reboot 32-bit & 64-bit di kernel/sys.c
-          # Pada arm64 3.10, pastikan compat_ptr dipakai saat menyalin fd ke userspace 32-bit!
+          # 1. Hook syscall reboot di kernel/sys.c TANPA menambah #include <linux/compat.h>
           with open("kernel/sys.c", "r") as f:
               sys_c = f.read()
 
-          # Hapus hook reboot lama jika ada
           sys_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?ksu_handle_sys_reboot[\s\S]*?#endif\n?", "", sys_c)
 
           reboot_hook = """#ifdef CONFIG_KSU
@@ -347,10 +345,12 @@ jobs:
           \t}
           #endif"""
 
-          if "#include <linux/compat.h>" not in sys_c:
-              sys_c = "#include <linux/compat.h>\n" + sys_c
           if "ksu_handle_sys_reboot" not in sys_c:
-              sys_c = sys_c.replace("SYSCALL_DEFINE4(reboot,", "#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\nSYSCALL_DEFINE4(reboot,", 1)
+              sys_c = sys_c.replace(
+                  "SYSCALL_DEFINE4(reboot,",
+                  "#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\nSYSCALL_DEFINE4(reboot,",
+                  1
+              )
 
           m_reb = re.search(r"SYSCALL_DEFINE4\(reboot,[^\)]+\)\s*\{", sys_c)
           if m_reb:
@@ -358,7 +358,7 @@ jobs:
           with open("kernel/sys.c", "w") as f:
               f.write(sys_c)
 
-          # 2. Perbaiki supercalls.c: aktifkan .compat_ioctl dengan compat_ptr & izinkan is_compat_task()
+          # 2. Perbaiki supercalls.c: aktifkan .compat_ioctl dengan compat_ptr
           ksu_dir = "drivers/kernelsu" if os.path.exists("drivers/kernelsu") else "KernelSU/kernel"
           sc_path = os.path.join(ksu_dir, "supercalls.c")
           with open(sc_path, "r") as f:
@@ -378,19 +378,17 @@ jobs:
           with open(sc_path, "w") as f:
               f.write(sc)
 
-          # 3. Perbaiki sucompat.c agar tidak Kernel Panic saat Termux memanggil su / execve di Kernel 3.10
+          # 3. Cegah Kernel Panic saat Termux memanggil su / execve di Kernel 3.10
           suc_path = os.path.join(ksu_dir, "sucompat.c")
           with open(suc_path, "r") as f:
               suc = f.read()
 
-          # Di kernel 3.10, seccomp di task_struct berbeda dengan kernel modern; cegah crash saat clear seccomp
           suc = re.sub(r"current->seccomp\.mode\s*=\s*[^;]+;", "// skip seccomp mode on 3.10", suc)
           suc = re.sub(r"clear_tsk_thread_flag\(current,\s*TIF_SECCOMP\);", "// skip TIF_SECCOMP on 3.10", suc)
-          # Pastikan getname_kernel dipakai dengan aman untuk struct filename di 3.10
           with open(suc_path, "w") as f:
               f.write(suc)
 
-          # 4. Pastikan fs/open.c & fs/stat.c mengonversi pointer 32-bit sebelum masuk ke KSU
+          # 4. Hook fs/open.c & fs/stat.c TANPA menambah #include <linux/compat.h>
           for fn, sym, pat, rep in [
               ("fs/open.c", "ksu_handle_faccessat", r"SYSCALL_DEFINE3\(faccessat,[^\)]+\)\s*\{",
                "\n#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &k_fn, &mode, NULL);\n\t}\n#endif\n"),
@@ -400,16 +398,15 @@ jobs:
               with open(fn, "r") as f:
                   c = f.read()
               c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?" + sym + r"[\s\S]*?#endif\n?", "", c)
-              if "#include <linux/compat.h>" not in c:
-                  c = "#include <linux/compat.h>\n" + c
               m = re.search(pat, c)
               if m:
                   c = c[:m.end()] + rep + c[m.end():]
                   with open(fn, "w") as f:
                       f.write(c)
 
-          print("All 3.10 + 32-on-64 compat & sucompat panic fixes applied!")
+          print("Patched cleanly without header conflicts!")
           '
+
 
 
     
