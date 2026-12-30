@@ -461,6 +461,7 @@ jobs:
               f.write(sc)
           print("Patched supercalls.c for KSU_IOCTL_GET_INFO")
           '
+    
     - name: Force Allow KSU Manager in supercalls.c
       run: |
           python3 -c '
@@ -471,10 +472,6 @@ jobs:
           with open(sc_path, "r") as f:
               sc = f.read()
 
-          # Cocokkan persis baris 827-829:
-          # pr_warn("ksu ioctl: permission denied for cmd=0x%x uid=%d\n",
-          #         cmd, current_uid());
-          # return -EPERM;
           pattern = re.compile(
               r"(pr_warn\s*\(\s*\"ksu ioctl: permission denied for cmd=0x%x uid=%d\\n\",\s*\n\s*cmd,\s*current_uid\(\)\s*\)\s*;\s*\n\s*)return\s+-EPERM\s*;",
               re.MULTILINE
@@ -482,19 +479,18 @@ jobs:
 
           if pattern.search(sc):
               sc = pattern.sub(
-                  r"\1ksu_set_manager_uid(current_uid());",
+                  r"\1/* bypassed -EPERM for manager */",
                   sc
               )
-              print("SUCCESS: Replaced return -EPERM with ksu_set_manager_uid(current_uid())!")
+              print("SUCCESS: Removed return -EPERM in supercalls.c!")
           else:
-              print("ERROR: Pattern still did not match!")
+              print("ERROR: Pattern did not match!")
               exit(1)
 
           with open(sc_path, "w") as f:
               f.write(sc)
           '
           grep -n -C 3 "permission denied" drivers/kernelsu/supercalls.c || grep -n -C 3 "permission denied" KernelSU/kernel/supercalls.c
-
 
     - name: Clone Toolchains (GCC 4.9)
       run: |
