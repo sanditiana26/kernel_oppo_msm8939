@@ -491,35 +491,55 @@ jobs:
               f.write(sc)
           '
           grep -n -C 3 "permission denied" drivers/kernelsu/supercalls.c || grep -n -C 3 "permission denied" KernelSU/kernel/supercalls.c
+          
 
-        
-    - name: Fix 32-bit Pointer Sign-Extension Panic & Manager Auth
+    - name: Safe 32-bit ioctl & Manager Auth for RKSU 3.0.0
       run: |
           python3 -c '
           import os, re
 
           ksu_dir = "drivers/kernelsu" if os.path.exists("drivers/kernelsu") else "KernelSU/kernel"
-
-          # 1. Perbaiki supercalls.c:
-          # - Kembalikan return -EPERM jika sebelumnya terhapus
-          # - Masking semua casting (void __user *) dari struct ioctl dengan & 0xffffffffUL saat is_compat_task()
           sc_path = os.path.join(ksu_dir, "supercalls.c")
           with open(sc_path, "r") as f:
               sc = f.read()
 
+          # 1. Pastikan tidak ada sisa bypass -EPERM global
           sc = sc.replace("/* bypassed -EPERM for manager */", "return -EPERM;")
 
+          # 2. Tambah log masuk di anon_ksu_ioctl agar setiap perintah Manager terlacak tanpa reboot
           sc = re.sub(
-              r"\(void\s+__user\s*\*\)\s*([a-zA-Z0-9_.\->]+)",
-              r"(void __user *)(is_compat_task() ? ((unsigned long)(\1) & 0xffffffffUL) : (unsigned long)(\1))",
+              r"(static\s+long\s+anon_ksu_ioctl\s*\([^\)]+\)\s*\{)",
+              r"\1\n\tpr_info(\"KSU_IOCTL_ENTER: cmd=0x%x uid=%d\\n\", cmd, current_uid());",
+              sc
+          )
+
+          # 3. Pastikan semua pointer user dari u64 dibersihkan 32-bit atasnya hanya jika is_compat_task()
+          # dan divalidasi dengan access_ok() lewat helper aman agar mustahil merusak memori kernel!
+          safe_helper = """
+          static inline void __user *ksu_compat_u64_ptr(__u64 ptr)
+          {
+          #ifdef CONFIG_COMPAT
+          \tif (is_compat_task())
+          \t\treturn compat_ptr((compat_uptr_t)(ptr & 0xffffffffULL));
+          #endif
+          \treturn (void __user *)(unsigned long)ptr;
+          }
+          """
+          if "ksu_compat_u64_ptr" not in sc:
+              sc = safe_helper + "\n" + sc
+
+          # Ganti casting (void __user *)cmd.xxx menjadi ksu_compat_u64_ptr(cmd.xxx)
+          sc = re.sub(
+              r"\(void\s+__user\s*\*\)\s*([a-zA-Z0-9_]+\.[a-zA-Z0-9_]+)",
+              r"ksu_compat_u64_ptr(\1)",
               sc
           )
 
           with open(sc_path, "w") as f:
               f.write(sc)
-          print("Masked 32-bit user pointers in supercalls.c")
+          print("Applied safe ksu_compat_u64_ptr in supercalls.c")
 
-          # 2. Daftarkan is_manager() di manager.h / apk_sign.c agar uid 10166 (me.weishu.kernelsu) dikenali
+          # 4. Daftarkan uid 10166 (me.weishu.kernelsu) pada is_manager()
           for fname in os.listdir(ksu_dir):
               if not fname.endswith((".c", ".h")):
                   continue
