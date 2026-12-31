@@ -511,8 +511,10 @@ jobs:
           sc = re.sub(
               r"(static\s+long\s+anon_ksu_ioctl\s*\([^\)]+\)\s*\{)",
               '\\1\n\tpr_info("KSU_IOCTL_ENTER: cmd=0x%x uid=%d\\n", cmd, current_uid());',
-              sc )
+              sc 
+          )
 
+          
           # 3. Sisipkan ksu_compat_u64_ptr SETELAH semua #include (agar __user & __u64 sudah terdefinisi)
           safe_helper = """
           static inline void __user *ksu_compat_u64_ptr(__u64 ptr)
