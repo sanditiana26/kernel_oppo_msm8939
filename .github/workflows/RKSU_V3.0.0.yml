@@ -506,10 +506,11 @@ jobs:
           # 1. Pastikan tidak ada sisa bypass -EPERM global
           sc = sc.replace("/* bypassed -EPERM for manager */", "return -EPERM;")
 
-          # 2. Tambah log masuk di anon_ksu_ioctl
+
+          # 2. Tambah log masuk di anon_ksu_ioctl (tanpa backslash di depan tanda kutip)
           sc = re.sub(
               r"(static\s+long\s+anon_ksu_ioctl\s*\([^\)]+\)\s*\{)",
-              r"\1\n\tpr_info(\"KSU_IOCTL_ENTER: cmd=0x%x uid=%d\\n\", cmd, current_uid());",
+              '\\1\n\tpr_info("KSU_IOCTL_ENTER: cmd=0x%x uid=%d\\n", cmd, current_uid());',
               sc
           )
 
