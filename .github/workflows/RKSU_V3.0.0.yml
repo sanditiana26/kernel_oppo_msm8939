@@ -567,22 +567,40 @@ jobs:
                     with open(fpath, "w") as f:
                         f.write(new_txt)
                     print("Patched is_manager() in:", fpath)
-        # Pasang .compat_ioctl otomatis pada file_operations yang memakai anon_ksu_ioctl
-        if "anon_ksu_ioctl" in sc and "anon_ksu_compat_ioctl" not in sc:
-            anon_compat = "#ifdef CONFIG_COMPAT\nstatic long anon_ksu_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)\n{\n\treturn anon_ksu_ioctl(file, cmd, (unsigned long)compat_ptr(arg));\n}\n#endif\n"
-            sc = re.sub(
-                r"(static\s+(?:const\s+)?struct\s+file_operations\s+\w+\s*=\s*\{)",
-                anon_compat + r"\1",
-                sc,
-                count=1
-            )
-            sc = re.sub(
-                r"(\.unlocked_ioctl\s*=\s*anon_ksu_ioctl\s*,)",
-                r"\1\n#ifdef CONFIG_COMPAT\n\t.compat_ioctl = anon_ksu_compat_ioctl,\n#endif",
-                sc
-            )
+                # Pasang .compat_ioctl pada SEMUA struct file_operations di supercalls.c yang memakai .unlocked_ioctl
+        if "compat_ioctl" not in sc:
+            # Cari semua nama fungsi di .unlocked_ioctl = <func_name>,
+            ioctl_funcs = set(re.findall(r"\.unlocked_ioctl\s*=\s*([a-zA-Z0-9_]+)\s*,", sc))
+            wrappers = []
+            for fn in ioctl_funcs:
+                wname = fn + "_compat"
+                wrappers.append(
+                    "#ifdef CONFIG_COMPAT\n"
+                    f"static long {wname}(struct file *file, unsigned int cmd, unsigned long arg)\n"
+                    "{\n"
+                    f"\treturn {fn}(file, cmd, (unsigned long)compat_ptr(arg));\n"
+                    "}\n"
+                    "#endif\n"
+                )
+                sc = re.sub(
+                    rf"(\.unlocked_ioctl\s*=\s*{fn}\s*,)",
+                    rf"\1\n#ifdef CONFIG_COMPAT\n\t.compat_ioctl = {wname},\n#endif",
+                    sc
+                )
+            if wrappers:
+                # Sisipkan wrapper tepat sebelum struct file_operations pertama
+                sc = re.sub(
+                    r"((?:static\s+)?(?:const\s+)?struct\s+file_operations\s+)",
+                    "\n".join(wrappers) + "\n\\1",
+                    sc,
+                    count=1
+                )
+                print("Injected compat_ioctl wrappers for:", ioctl_funcs)
+            else:
+                print("WARNING: No .unlocked_ioctl found in supercalls.c!")
 
         EOF
+        grep -n -C 5 "compat_ioctl" drivers/kernelsu/supercalls.c || grep -n -C 5 "compat_ioctl" KernelSU/kernel/supercalls.c
 
     - name: Clone Toolchains (GCC 4.9)
       run: |
