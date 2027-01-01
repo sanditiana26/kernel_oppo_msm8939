@@ -336,14 +336,12 @@ jobs:
           with open("kernel/sys.c", "r") as f:
               sys_c = f.read()
 
-          # Hapus sisa #include <linux/compat.h> yang merusak SET_ENDIAN & hook lama
           sys_c = sys_c.replace("#include <linux/compat.h>\n", "")
           sys_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?#endif\n?", "", sys_c)
 
           reboot_decl = "#ifdef CONFIG_KSU\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n"
           sys_c = sys_c.replace("SYSCALL_DEFINE4(reboot,", reboot_decl + "SYSCALL_DEFINE4(reboot,", 1)
 
-          # Letakkan hook setelah baris kosong pertama di dalam SYSCALL_DEFINE4(reboot) agar patuh ISO C90
           m_reb = re.search(r"(SYSCALL_DEFINE4\(reboot,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", sys_c)
           if m_reb:
               hook_reb = "#ifdef CONFIG_KSU\n\tif (magic1 == 0xdeadbeef) {\n\t\tvoid __user *u_arg = is_compat_task() ? compat_ptr((unsigned long)arg) : arg;\n\t\tksu_handle_sys_reboot(magic1, magic2, cmd, &u_arg);\n\t}\n#endif\n"
@@ -351,7 +349,7 @@ jobs:
           with open("kernel/sys.c", "w") as f:
               f.write(sys_c)
 
-          # 2. Hook fs/open.c (faccessat) dengan extern & patuh ISO C90 (setelah deklarasi variabel)
+          # 2. Hook fs/open.c (faccessat)
           with open("fs/open.c", "r") as f:
               open_c = f.read()
 
@@ -363,12 +361,12 @@ jobs:
 
           m_open = re.search(r"(SYSCALL_DEFINE3\(faccessat,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", open_c)
           if m_open:
-              hook_open = "#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &k_fn, &mode, NULL);\n\t}\n#endif\n"
+              hook_open = "#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_faccessat(&dfd, &k_fn, &mode, NULL);\n\t\tfilename = k_fn;\n\t}\n#endif\n"
               open_c = open_c[:m_open.end()] + hook_open + open_c[m_open.end():]
           with open("fs/open.c", "w") as f:
               f.write(open_c)
 
-          # 3. Hook fs/stat.c (fstatat64) dengan extern & patuh ISO C90
+          # 3. Hook fs/stat.c (fstatat64)
           with open("fs/stat.c", "r") as f:
               stat_c = f.read()
 
@@ -380,7 +378,7 @@ jobs:
               stat_c = stat_c.replace("SYSCALL_DEFINE4(fstatat64,", stat_decl + "SYSCALL_DEFINE4(fstatat64,", 1)
               m_stat = re.search(r"(SYSCALL_DEFINE4\(fstatat64,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", stat_c)
               if m_stat:
-                  hook_stat = "#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_stat(&dfd, &k_fn, &flag);\n\t}\n#endif\n"
+                  hook_stat = "#ifdef CONFIG_KSU\n\t{\n\t\tconst char __user *k_fn = is_compat_task() ? compat_ptr((unsigned long)filename) : filename;\n\t\tksu_handle_stat(&dfd, &k_fn, &flag);\n\t\tfilename = k_fn;\n\t}\n#endif\n"
                   stat_c = stat_c[:m_stat.end()] + hook_stat + stat_c[m_stat.end():]
           with open("fs/stat.c", "w") as f:
               f.write(stat_c)
@@ -391,14 +389,7 @@ jobs:
           with open(sc_path, "r") as f:
               sc = f.read()
 
-          compat_wrapper = """
-          #ifdef CONFIG_COMPAT
-          static long ksu_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
-          {
-          \treturn ksu_ioctl(file, cmd, (unsigned long)compat_ptr(arg));
-          }
-          #endif
-          """
+          compat_wrapper = "#ifdef CONFIG_COMPAT\nstatic long ksu_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)\n{\n\treturn ksu_ioctl(file, cmd, (unsigned long)compat_ptr(arg));\n}\n#endif\n"
           if "ksu_compat_ioctl" not in sc:
               sc = sc.replace("static const struct file_operations ksu_dev_fops = {", compat_wrapper + "\nstatic const struct file_operations ksu_dev_fops = {")
               sc = sc.replace(".unlocked_ioctl = ksu_ioctl,", ".unlocked_ioctl = ksu_ioctl,\n#ifdef CONFIG_COMPAT\n\t.compat_ioctl = ksu_compat_ioctl,\n#endif")
@@ -415,8 +406,25 @@ jobs:
           with open(suc_path, "w") as f:
               f.write(suc)
 
+          # 6. Perbaiki fs/exec.c (sucompat - struct filename wrapper untuk kernel 3.10)
+          with open("fs/exec.c", "r") as f:
+              exec_c = f.read()
+
+          exec_c = re.sub(r"#ifdef CONFIG_KSU[\s\S]*?#endif\n?", "", exec_c)
+
+          exec_decl = "#ifdef CONFIG_KSU\nstruct ksu_filename_wrap { const char *name; };\nextern int ksu_handle_execveat_sucompat(int *fd, struct ksu_filename_wrap **filename_ptr, void *argv, void *envp, int *flags);\n#endif\n"
+          exec_c = exec_decl + exec_c
+
+          m_exec = re.search(r"(static\s+int\s+do_execve_common\s*\([^)]+\)\s*\{[\s\S]*?\n\s*\n)", exec_c)
+          if m_exec:
+              hook_exec = "#ifdef CONFIG_KSU\n\tif (unlikely(current->pid > 1 && filename && !IS_ERR(filename))) {\n\t\tstruct ksu_filename_wrap ksu_fn = { .name = filename };\n\t\tstruct ksu_filename_wrap *ksu_fn_ptr = &ksu_fn;\n\t\tksu_handle_execveat_sucompat((int *)AT_FDCWD, &ksu_fn_ptr, NULL, NULL, NULL);\n\t\tfilename = ksu_fn_ptr->name;\n\t}\n#endif\n"
+              exec_c = exec_c[:m_exec.end()] + hook_exec + exec_c[m_exec.end():]
+          with open("fs/exec.c", "w") as f:
+              f.write(exec_c)
+
           print("All hooks & C90 declarations fixed!")
           '
+
 
     - name: Fix Manager Permission Denied on RKSU 3.0.0
       run: |
