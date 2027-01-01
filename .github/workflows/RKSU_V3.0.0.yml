@@ -520,17 +520,8 @@ jobs:
             sc
         )
 
-        # 3. Sisipkan ksu_compat_u64_ptr SETELAH semua #include (agar __user & __u64 sudah terdefinisi)
-        safe_helper = """
-        static inline void __user *ksu_compat_u64_ptr(__u64 ptr)
-        {
-        #ifdef CONFIG_COMPAT
-        \tif (is_compat_task())
-        \t\treturn compat_ptr((compat_uptr_t)(ptr & 0xffffffffULL));
-        #endif
-        \treturn (void __user *)(unsigned long)ptr;
-        }
-        """
+        # 3. Sisipkan ksu_compat_u64_ptr SETELAH semua #include
+        safe_helper = "static inline void __user *ksu_compat_u64_ptr(__u64 ptr)\n{\n#ifdef CONFIG_COMPAT\n\tif (is_compat_task())\n\t\treturn compat_ptr((compat_uptr_t)(ptr & 0xffffffffULL));\n#endif\n\treturn (void __user *)(unsigned long)ptr;\n}\n"
         if "ksu_compat_u64_ptr" not in sc:
             includes = list(re.finditer(r"^#include\s+[<\"].+[>\"]\s*$", sc, re.MULTILINE))
             if includes:
@@ -546,11 +537,18 @@ jobs:
             sc
         )
 
+        # 5. Ganti langsung .compat_ioctl = anon_ksu_ioctl menjadi wrapper dengan compat_ptr(arg)
+        if ".compat_ioctl = anon_ksu_ioctl," in sc and "anon_ksu_compat_ioctl" not in sc:
+            compat_fn = "#ifdef CONFIG_COMPAT\nstatic long anon_ksu_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)\n{\n\treturn anon_ksu_ioctl(file, cmd, (unsigned long)compat_ptr(arg));\n}\n#endif\n"
+            sc = sc.replace("static const struct file_operations anon_ksu_fops = {", compat_fn + "\nstatic const struct file_operations anon_ksu_fops = {")
+            sc = sc.replace(".compat_ioctl = anon_ksu_ioctl,", ".compat_ioctl = anon_ksu_compat_ioctl,")
+            print("Replaced .compat_ioctl with anon_ksu_compat_ioctl!")
+
         with open(sc_path, "w") as f:
             f.write(sc)
         print("Applied safe ksu_compat_u64_ptr after #includes in supercalls.c")
 
-        # 5. Daftarkan uid 10166 (me.weishu.kernelsu) pada is_manager()
+        # 6. Daftarkan uid 10166 (me.weishu.kernelsu) pada is_manager()
         for fname in os.listdir(ksu_dir):
             if not fname.endswith((".c", ".h")):
                 continue
@@ -567,25 +565,6 @@ jobs:
                     with open(fpath, "w") as f:
                         f.write(new_txt)
                     print("Patched is_manager() in:", fpath)
-        # Ganti langsung .compat_ioctl = anon_ksu_ioctl menjadi wrapper dengan compat_ptr(arg)
-        if ".compat_ioctl = anon_ksu_ioctl," in sc and "anon_ksu_compat_ioctl" not in sc:
-            compat_fn = "#ifdef CONFIG_COMPAT\nstatic long anon_ksu_compat_ioctl(struct file *file, unsigned int cmd, unsigned long arg)\n{\n\treturn anon_ksu_ioctl(file, cmd, (unsigned long)compat_ptr(arg));\n}\n#endif\n"
-            sc = sc.replace("static const struct file_operations anon_ksu_fops = {", compat_fn + "\nstatic const struct file_operations anon_ksu_fops = {")
-            sc = sc.replace(".compat_ioctl = anon_ksu_ioctl,", ".compat_ioctl = anon_ksu_compat_ioctl,")
-            print("Replaced .compat_ioctl with anon_ksu_compat_ioctl!")
-
-            if wrappers:
-                # Sisipkan wrapper tepat sebelum struct file_operations pertama
-                sc = re.sub(
-                    r"((?:static\s+)?(?:const\s+)?struct\s+file_operations\s+)",
-                    "\n".join(wrappers) + "\n\\1",
-                    sc,
-                    count=1
-                )
-                print("Injected compat_ioctl wrappers for:", ioctl_funcs)
-            else:
-                print("WARNING: No .unlocked_ioctl found in supercalls.c!")
-
         EOF
         grep -n -C 5 "compat_ioctl" drivers/kernelsu/supercalls.c || grep -n -C 5 "compat_ioctl" KernelSU/kernel/supercalls.c
 
