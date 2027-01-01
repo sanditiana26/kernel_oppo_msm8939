@@ -568,6 +568,11 @@ jobs:
         EOF
         grep -n -C 5 "compat_ioctl" drivers/kernelsu/supercalls.c || grep -n -C 5 "compat_ioctl" KernelSU/kernel/supercalls.c
 
+    - name: Inspect anon_ksu_ioctl & ksu_install_fd
+      run: |
+        grep -n -C 15 "ksu_install_fd" drivers/kernelsu/supercalls.c KernelSU/kernel/supercalls.c 2>/dev/null || true
+        grep -n -A 35 "anon_ksu_ioctl(" drivers/kernelsu/supercalls.c KernelSU/kernel/supercalls.c 2>/dev/null || true
+
     - name: Clone Toolchains (GCC 4.9)
       run: |
           GH="https://github.com"
