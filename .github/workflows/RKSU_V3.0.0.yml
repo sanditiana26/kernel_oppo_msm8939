@@ -571,7 +571,21 @@ jobs:
                 if new_txt != txt:
                     with open(fpath, "w") as f:
                         f.write(new_txt)
-                    print("Patched is_manager() in:", fpath)
+                    print("Patched is_manager() in:", fpath) 
+
+          # 8. Bypass filter fs/compat_ioctl.c untuk semua ioctl KernelSU (magic 'K' = 0x4b)
+          with open("fs/compat_ioctl.c", "r") as f:
+              cio_c = f.read()
+
+          if "KSU_COMPAT_BYPASS" not in cio_c:
+              m_cio = re.search(r"(COMPAT_SYSCALL_DEFINE3\(ioctl,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", cio_c)
+              if m_cio:
+                  cio_hook = "#ifdef CONFIG_KSU\n\t/* KSU_COMPAT_BYPASS */\n\tif (_IOC_TYPE(cmd) == 'K') {\n\t\tstruct file *f = fget(fd);\n\t\tif (f) {\n\t\t\tlong ret = -ENOTTY;\n\t\t\tif (f->f_op && f->f_op->compat_ioctl)\n\t\t\t\tret = f->f_op->compat_ioctl(f, cmd, arg);\n\t\t\tfput(f);\n\t\t\treturn ret;\n\t\t}\n\t}\n#endif\n"
+                  cio_c = cio_c[:m_cio.end()] + cio_hook + cio_c[m_cio.end():]
+                  with open("fs/compat_ioctl.c", "w") as f:
+                      f.write(cio_c)
+                  print("Patched fs/compat_ioctl.c for magic 'K'!")
+
         EOF
 
         grep -n -C 5 "compat_ioctl" drivers/kernelsu/supercalls.c || grep -n -C 5 "compat_ioctl" KernelSU/kernel/supercalls.c
