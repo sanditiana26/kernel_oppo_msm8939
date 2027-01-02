@@ -561,14 +561,21 @@ jobs:
             cio_c = f.read()
 
         if "KSU_COMPAT_BYPASS" not in cio_c:
-            m_cio = re.search(r"(COMPAT_SYSCALL_DEFINE3\(ioctl,[^\)]+\)\s*\{[\s\S]*?\n\s*\n)", cio_c)
+            m_cio = re.search(
+                r"((?:COMPAT_SYSCALL_DEFINE3\s*\(\s*ioctl\s*,|asmlinkage\s+long\s+compat_sys_ioctl\s*\()[\s\S]*?\{[\s\S]*?\n\s*\n)",
+                cio_c
+            )
             if m_cio:
                 cio_hook = "#ifdef CONFIG_KSU\n\t/* KSU_COMPAT_BYPASS */\n\tif (_IOC_TYPE(cmd) == 'K') {\n\t\tstruct file *f = fget(fd);\n\t\tif (f) {\n\t\t\tlong ret = -ENOTTY;\n\t\t\tif (f->f_op && f->f_op->compat_ioctl)\n\t\t\t\tret = f->f_op->compat_ioctl(f, cmd, arg);\n\t\t\tfput(f);\n\t\t\treturn ret;\n\t\t}\n\t}\n#endif\n"
                 cio_c = cio_c[:m_cio.end()] + cio_hook + cio_c[m_cio.end():]
                 with open("fs/compat_ioctl.c", "w") as f:
                     f.write(cio_c)
-                print("Patched fs/compat_ioctl.c for magic 'K'!")
+                print("SUCCESS: Patched fs/compat_ioctl.c for magic 'K'!")
+            else:
+                print("ERROR: compat_sys_ioctl not matched! Showing tail of fs/compat_ioctl.c:")
+                print("\n".join(cio_c.splitlines()[-40:]))
 
+        
         # 8. Daftarkan uid 10166 (me.weishu.kernelsu) pada is_manager()
         for fname in os.listdir(ksu_dir):
             if not fname.endswith((".c", ".h")):
